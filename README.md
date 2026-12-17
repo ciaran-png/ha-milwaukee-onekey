@@ -53,6 +53,10 @@ find_tone: "1"      # 1, 2 or 3
 layout: full        # or compact
 ```
 
+"Configuration error" where the card should be means the page was open before the install; refresh it, or in the phone app close the app fully and open it again.
+
+Give each Bluetooth proxy and adapter a room under Settings, Devices and services, so the card can say which room the tag is in.
+
 The card loads on every dashboard, including YAML dashboards, with no resource entry. It does not load on Google Cast displays. Card suggestions when you pick one of the tag's entities need Home Assistant 2026.6 or newer.
 
 ---
