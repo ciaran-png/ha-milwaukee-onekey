@@ -1,13 +1,16 @@
-"""Config flow for Milwaukee ONE-KEY BLE tracking tags."""
+"""Config flow for Milwaukee ONE-KEY Bluetooth tracking tags."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import (
+    BluetoothCallbackMatcher,
+    BluetoothScanningMode,
     BluetoothServiceInfoBleak,
-    async_discovered_service_info,
 )
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -15,8 +18,18 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.const import CONF_ADDRESS, CONF_NAME
+from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+)
 
 from .const import (
     CONF_OWNER_KEY,
@@ -28,40 +41,95 @@ from .const import (
 )
 from .protocol import decode_onekey_advertisement, parse_owner_key_hex
 
-DEFAULT_TAG_TITLE = "Milwaukee ONE-KEY Tag"
+DEFAULT_TAG_TITLE = "ONE-KEY tag"
+SEARCH_TIMEOUT_SECONDS = 90
+BLUETOOTH_SETUP_URL = (
+    "https://my.home-assistant.io/redirect/config_flow_start/?domain=bluetooth"
+)
 
 
 def _is_verified_onekey_tag(
     info: BluetoothServiceInfoBleak, *, allow_proximity: bool = False
 ) -> bool:
-    """Require the verified 01 00 tag product header (or 0x0165 proximity frame in manual picker)."""
+    """Require the verified 01 00 tag header (or the 0x0165 proximity frame when searching)."""
     decoded = decode_onekey_advertisement(info.manufacturer_data, info.service_uuids)
     if decoded is None:
         return False
-    allowed = ("unactivated", "telemetry", "proximity") if allow_proximity else ("unactivated", "telemetry")
+    allowed = (
+        ("unactivated", "telemetry", "proximity")
+        if allow_proximity
+        else ("unactivated", "telemetry")
+    )
     return decoded.frame_type in allowed
 
 
 def _default_title_from_info(info: BluetoothServiceInfoBleak) -> str:
+    """Suggest a short friendly name such as 'ONE-KEY tag 4F2A'."""
     decoded = decode_onekey_advertisement(info.manufacturer_data, info.service_uuids)
     if decoded and decoded.tag_id_hex:
         return f"{DEFAULT_TAG_TITLE} {decoded.tag_id_hex[-4:].upper()}"
-    return DEFAULT_TAG_TITLE
+    return f"{DEFAULT_TAG_TITLE} {info.address.replace(':', '')[-4:].upper()}"
+
+
+def _heard_ago(info: BluetoothServiceInfoBleak) -> str:
+    """Plain words for how long ago a tag was heard."""
+    age = max(0, int(bluetooth.MONOTONIC_TIME() - info.time))
+    if age < 10:
+        return "heard just now"
+    if age < 60:
+        return f"heard {age} seconds ago"
+    minutes = age // 60
+    return f"heard {minutes} minute{'s' if minutes != 1 else ''} ago"
+
+
+def _settings_schema(timeout: int, owner_key: str) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_PRESENCE_TIMEOUT, default=timeout): NumberSelector(
+                NumberSelectorConfig(
+                    min=MIN_PRESENCE_TIMEOUT,
+                    max=MAX_PRESENCE_TIMEOUT,
+                    step=30,
+                    unit_of_measurement="seconds",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                CONF_OWNER_KEY, description={"suggested_value": owner_key}
+            ): TextSelector(),
+        }
+    )
+
+
+def _validate_settings(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    errors: dict[str, str] = {}
+    raw_key = str(user_input.get(CONF_OWNER_KEY) or "").strip()
+    if raw_key:
+        try:
+            parse_owner_key_hex(raw_key)
+        except ValueError:
+            errors[CONF_OWNER_KEY] = "invalid_owner_key"
+    timeout = int(user_input.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT))
+    timeout = max(MIN_PRESENCE_TIMEOUT, min(MAX_PRESENCE_TIMEOUT, timeout))
+    return {CONF_PRESENCE_TIMEOUT: timeout, CONF_OWNER_KEY: raw_key}, errors
 
 
 class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Milwaukee ONE-KEY BLE."""
+    """Handle a config flow for Milwaukee ONE-KEY tags."""
 
     VERSION = 1
 
     def __init__(self) -> None:
         self._discovery_info: BluetoothServiceInfoBleak | None = None
         self._discovered_devices: dict[str, BluetoothServiceInfoBleak] = {}
+        self._search_task: asyncio.Task[BluetoothServiceInfoBleak | None] | None = None
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return MilwaukeeOneKeyOptionsFlow(config_entry)
+        return MilwaukeeOneKeyOptionsFlow()
+
+    # Discovery -------------------------------------------------------------
 
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
@@ -69,11 +137,8 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle automatic Bluetooth discovery."""
         if not _is_verified_onekey_tag(discovery_info):
             return self.async_abort(reason="not_supported")
-
-        address = discovery_info.address.upper()
-        await self.async_set_unique_id(address)
+        await self.async_set_unique_id(discovery_info.address.upper())
         self._abort_if_unique_id_configured()
-
         self._discovery_info = discovery_info
         self.context["title_placeholders"] = {
             "name": _default_title_from_info(discovery_info)
@@ -83,124 +148,184 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_bluetooth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Confirm Bluetooth discovery and optionally customize the tag name."""
+        """One confirm, no fields. The name can be changed later like any device."""
         assert self._discovery_info is not None
-        address = self._discovery_info.address.upper()
-        default_name = _default_title_from_info(self._discovery_info)
-        decoded = decode_onekey_advertisement(
-            self._discovery_info.manufacturer_data, self._discovery_info.service_uuids
-        )
-
+        name = _default_title_from_info(self._discovery_info)
         if user_input is not None:
-            title = str(user_input.get(CONF_NAME, "")).strip() or default_name
-            return self.async_create_entry(
-                title=title,
-                data={
-                    CONF_ADDRESS: address,
-                    "tag_id_hex": decoded.tag_id_hex if decoded else None,
-                },
-            )
-
+            return self._create_entry(self._discovery_info)
+        self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",
-            data_schema=vol.Schema(
-                {vol.Optional(CONF_NAME, default=default_name): str}
-            ),
-            description_placeholders={"name": default_name},
+            description_placeholders={"name": name},
         )
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Handle manual setup by selecting a discovered ONE-KEY tag."""
-        if user_input is not None:
-            address = str(user_input[CONF_ADDRESS]).upper()
-            await self.async_set_unique_id(address, raise_on_progress=False)
-            self._abort_if_unique_id_configured()
+    @callback
+    def _create_entry(self, info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
+        decoded = decode_onekey_advertisement(info.manufacturer_data, info.service_uuids)
+        name = _default_title_from_info(info)
+        return self.async_create_entry(
+            title=name,
+            data={
+                CONF_ADDRESS: info.address.upper(),
+                "tag_id_hex": decoded.tag_id_hex if decoded else None,
+            },
+            description="ready",
+            description_placeholders={"name": name},
+        )
 
-            info = self._discovered_devices[address]
-            decoded = decode_onekey_advertisement(
-                info.manufacturer_data, info.service_uuids
-            )
-            default_name = _default_title_from_info(info)
-            title = str(user_input.get(CONF_NAME, "")).strip() or default_name
-            return self.async_create_entry(
-                title=title,
-                data={
-                    CONF_ADDRESS: address,
-                    "tag_id_hex": decoded.tag_id_hex if decoded else None,
-                },
-            )
+    # Manual add ------------------------------------------------------------
 
+    @callback
+    def _collect_heard_tags(self) -> None:
         current_ids = self._async_current_ids(include_ignore=False)
-        for info in async_discovered_service_info(self.hass, connectable=False):
+        for info in bluetooth.async_discovered_service_info(self.hass, connectable=False):
             addr = info.address.upper()
             if addr in current_ids or addr in self._discovered_devices:
                 continue
             if _is_verified_onekey_tag(info, allow_proximity=True):
                 self._discovered_devices[addr] = info
 
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add a tag from the Add integration dialog."""
+        if bluetooth.async_scanner_count(self.hass, connectable=False) == 0:
+            return self.async_abort(
+                reason="no_bluetooth",
+                description_placeholders={"url": BLUETOOTH_SETUP_URL},
+            )
+        self._collect_heard_tags()
         if not self._discovered_devices:
-            return self.async_abort(reason="no_devices_found")
+            return await self.async_step_searching()
+        return await self.async_step_pick()
 
-        choices = {
-            addr: f"{_default_title_from_info(info)} ({info.rssi} dBm)"
-            for addr, info in self._discovered_devices.items()
-        }
+    async def async_step_pick(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Go straight to confirm for one tag, show a picker for several."""
+        if user_input is not None:
+            address = str(user_input[CONF_ADDRESS]).upper()
+            return await self._async_use(self._discovered_devices[address])
+        if len(self._discovered_devices) == 1:
+            return await self._async_use(next(iter(self._discovered_devices.values())))
+        options = [
+            SelectOptionDict(
+                value=addr,
+                label=f"{_default_title_from_info(info)}, {_heard_ago(info)}",
+            )
+            for addr, info in sorted(
+                self._discovered_devices.items(), key=lambda kv: -kv[1].rssi
+            )
+        ]
         return self.async_show_form(
-            step_id="user",
+            step_id="pick",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_ADDRESS): vol.In(choices),
-                    vol.Optional(CONF_NAME, default=""): str,
+                    vol.Required(CONF_ADDRESS): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options, mode=SelectSelectorMode.LIST
+                        )
+                    )
                 }
             ),
         )
 
+    async def _async_use(self, info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
+        await self.async_set_unique_id(info.address.upper(), raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        self._discovery_info = info
+        self.context["title_placeholders"] = {"name": _default_title_from_info(info)}
+        return await self.async_step_bluetooth_confirm()
+
+    async def _async_wait_for_tag(self) -> BluetoothServiceInfoBleak | None:
+        current_ids = self._async_current_ids(include_ignore=False)
+
+        def _matches(info: BluetoothServiceInfoBleak) -> bool:
+            return info.address.upper() not in current_ids and _is_verified_onekey_tag(
+                info, allow_proximity=True
+            )
+
+        try:
+            return await bluetooth.async_process_advertisements(
+                self.hass,
+                _matches,
+                BluetoothCallbackMatcher(connectable=False),
+                BluetoothScanningMode.PASSIVE,
+                SEARCH_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            return None
+
+    async def async_step_searching(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Listen for up to 90 seconds, since a resting tag checks in about once a minute."""
+        if self._search_task is None:
+            self._search_task = self.hass.async_create_task(
+                self._async_wait_for_tag(), eager_start=False
+            )
+        if not self._search_task.done():
+            return self.async_show_progress(
+                step_id="searching",
+                progress_action="searching",
+                progress_task=self._search_task,
+                description_placeholders={"seconds": str(SEARCH_TIMEOUT_SECONDS)},
+            )
+        info = self._search_task.result()
+        if info is None:
+            return self.async_show_progress_done(next_step_id="nothing_heard")
+        self._discovered_devices[info.address.upper()] = info
+        self._collect_heard_tags()
+        return self.async_show_progress_done(next_step_id="pick")
+
+    async def async_step_nothing_heard(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_abort(reason="no_devices_found")
+
+    # Reconfigure -----------------------------------------------------------
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the away time and owner key from the device's menu."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            options, errors = _validate_settings(user_input)
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry, options={**entry.options, **options}
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_settings_schema(
+                int(entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)),
+                str(entry.options.get(CONF_OWNER_KEY, "")),
+            ),
+            errors=errors,
+            description_placeholders={"name": entry.title},
+        )
+
 
 class MilwaukeeOneKeyOptionsFlow(OptionsFlow):
-    """Options flow for Milwaukee ONE-KEY BLE."""
-
-    def __init__(self, entry: ConfigEntry) -> None:
-        self._entry = entry
+    """Options for Milwaukee ONE-KEY tags."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            raw_key = str(user_input.get(CONF_OWNER_KEY, "")).strip()
-            if raw_key:
-                try:
-                    parse_owner_key_hex(raw_key)
-                except ValueError:
-                    errors[CONF_OWNER_KEY] = "invalid_owner_key"
+            options, errors = _validate_settings(user_input)
             if not errors:
-                return self.async_create_entry(
-                    title="",
-                    data={
-                        CONF_PRESENCE_TIMEOUT: int(user_input[CONF_PRESENCE_TIMEOUT]),
-                        CONF_OWNER_KEY: raw_key,
-                    },
-                )
-
-        cur_timeout = int(
-            self._entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)
-        )
-        cur_key = str(self._entry.options.get(CONF_OWNER_KEY, ""))
+                return self.async_create_entry(title="", data=options)
+        entry = self.config_entry
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PRESENCE_TIMEOUT, default=cur_timeout): vol.All(
-                        vol.Coerce(int),
-                        vol.Range(min=MIN_PRESENCE_TIMEOUT, max=MAX_PRESENCE_TIMEOUT),
-                    ),
-                    vol.Optional(
-                        CONF_OWNER_KEY,
-                        description={"suggested_value": cur_key},
-                    ): str,
-                }
+            data_schema=_settings_schema(
+                int(entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)),
+                str(entry.options.get(CONF_OWNER_KEY, "")),
             ),
             errors=errors,
+            description_placeholders={"name": entry.title},
         )

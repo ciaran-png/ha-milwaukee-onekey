@@ -116,6 +116,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._unsub_stop: CALLBACK_TYPE | None = None
         self._stopping: bool = False
+        self._started_mono: float = time.monotonic()
+        # Find it progress for the card and the ring status sensor (memory only).
+        self.ring_status: str = "idle"
+        self.ring_status_changed: dt.datetime | None = None
 
     @staticmethod
     def _load_owner_key(entry: ConfigEntry) -> bytes | None:
@@ -140,9 +144,24 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         """Return current passive state if homeassistant.update_entity is called."""
         return self.state
 
+    @callback
+    def _set_ring_status(self, status: str) -> None:
+        self.ring_status = status
+        self.ring_status_changed = dt_util.utcnow()
+        if not self._stopping:
+            self.async_update_listeners()
+
+    def _error(self, key: str, **placeholders: str) -> HomeAssistantError:
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"name": self.state.name, **placeholders},
+        )
+
     async def async_start(self) -> None:
         """Restore persisted telemetry from Store and register passive BLE listeners."""
         self._stopping = False
+        self._started_mono = time.monotonic()
         stored = await self._store.async_load()
         self.state.restore_from_store(stored)
 
@@ -327,10 +346,19 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
     async def _await_fresh_connectable_device(self) -> Any:
         """Wait up to WAKE_WAIT_TIMEOUT_SECONDS for a fresh (<6s) connectable advert."""
         if self._stopping:
-            raise HomeAssistantError("Integration is unloading.")
+            raise self._error("unloading")
         if bluetooth.async_scanner_count(self.hass, connectable=True) == 0:
-            raise HomeAssistantError(
-                "No connectable Bluetooth adapter or ESPHome Bluetooth proxy is available."
+            raise self._error("no_connectable_bluetooth")
+        # Fail fast when the tag has been away longer than the presence timeout,
+        # but not right after a restart, before the first advert had a chance.
+        if (
+            not self.state.in_range
+            and self.state.last_seen is not None
+            and (time.monotonic() - self._started_mono) > float(self.presence_timeout_s)
+        ):
+            raise self._error(
+                "tag_away",
+                last_seen=dt_util.as_local(self.state.last_seen).strftime("%-I:%M %p"),
             )
 
         baseline_svc = bluetooth.async_last_service_info(
@@ -350,7 +378,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._wake_event.clear()
         while time.monotonic() < deadline:
             if self._stopping:
-                raise HomeAssistantError("Integration is unloading.")
+                raise self._error("unloading")
             svc = bluetooth.async_last_service_info(
                 self.hass, self.address, connectable=True
             )
@@ -369,36 +397,34 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 continue
 
         if self._stopping:
-            raise HomeAssistantError("Integration is unloading.")
-        raise HomeAssistantError(
-            "Timed out waiting for the Milwaukee ONE-KEY tag's next beacon (~60-90 s). "
-            "Shake the tag or tap NFC to wake it immediately."
-        )
+            raise self._error("unloading")
+        raise self._error("tag_asleep", seconds=str(int(WAKE_WAIT_TIMEOUT_SECONDS)))
 
     async def _run_short_gatt_session(self, *, tone: int | None) -> None:
         """Connect briefly on wake, act, and disconnect immediately to protect the coin cell."""
         if self._stopping:
-            raise HomeAssistantError("Integration is unloading.")
+            raise self._error("unloading")
         if self._gatt_lock.locked():
-            raise HomeAssistantError(
-                "Another Bluetooth command is already in progress or waiting for this tag to wake."
-            )
+            raise self._error("busy")
         if tone is None and self._last_sync_mono > 0:
             elapsed = time.monotonic() - self._last_sync_mono
             if elapsed < GATT_COOLDOWN_SECONDS:
                 wait_rem = int(GATT_COOLDOWN_SECONDS - elapsed) + 1
-                raise HomeAssistantError(
-                    f"Sync cooldown active ({wait_rem} s remaining) to protect the sealed coin cell."
-                )
+                raise self._error("cooldown", seconds=str(wait_rem))
 
         async with self._gatt_lock:
             self._active_gatt_task = asyncio.current_task()
             client: BleakClient | None = None
             dirty = False
+            ok = False
+            if tone is not None:
+                self._set_ring_status("waiting")
             try:
                 ble_device = await self._await_fresh_connectable_device()
                 if self._stopping:
-                    raise HomeAssistantError("Integration is unloading.")
+                    raise self._error("unloading")
+                if tone is not None:
+                    self._set_ring_status("connecting")
                 client = await establish_connection(
                     BleakClientWithServiceCache,
                     ble_device,
@@ -409,15 +435,14 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                     dirty = await self._execute_pipe_commands(client, tone=tone)
                 if tone is None:
                     self._last_sync_mono = time.monotonic()
+                ok = True
             except BleakCharacteristicNotFoundError as err:
                 if client is not None:
                     try:
                         await client.clear_cache()
                     except Exception:
                         pass
-                raise HomeAssistantError(
-                    f"GATT service cache was stale and has been cleared; try again ({str(err) or type(err).__name__})."
-                ) from err
+                raise self._error("cannot_connect") from err
             except HomeAssistantError:
                 raise
             except (BleakError, TimeoutError, OSError, OneKeyProtocolError) as err:
@@ -427,11 +452,11 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                     self.state.name,
                     detail,
                 )
-                raise HomeAssistantError(
-                    f"Milwaukee ONE-KEY BLE command failed: {detail}"
-                ) from err
+                raise self._error("cannot_connect") from err
             finally:
                 self._active_gatt_task = None
+                if tone is not None and not self._stopping:
+                    self._set_ring_status("rang" if ok else "failed")
                 if client is not None and client.is_connected:
                     try:
                         async with asyncio.timeout(4.0):
@@ -482,9 +507,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             rep = decode_reply(raw_rep)
             if rep.reply_type == RESP_ERROR:
                 if rep.error_code == 0x1006:
-                    raise HomeAssistantError(
-                        "The tag's speaker is already busy playing a tone."
-                    )
+                    raise self._error("speaker_busy")
                 err_lbl = ERROR_CODES.get(rep.error_code or 0, "error")
                 raise OneKeyProtocolError(
                     f"Tag rejected ring command ({err_lbl})", rep.error_code

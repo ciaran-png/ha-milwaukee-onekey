@@ -1,25 +1,69 @@
 {
   "config": {
-    "abort": {
-      "already_configured": "This Milwaukee ONE-KEY tag is already configured.",
-      "no_devices_found": "No unconfigured Milwaukee ONE-KEY Bluetooth tags were found in range. Shake the tag or tap NFC to wake it and try again.",
-      "not_supported": "This Bluetooth device is not a supported Milwaukee ONE-KEY tracking tag."
-    },
     "flow_title": "{name}",
     "step": {
       "bluetooth_confirm": {
-        "data": {
-          "name": "Display Name"
-        },
-        "description": "Add **{name}** to Home Assistant? Telemetry runs 100% passively to preserve the sealed 3-year coin cell, and local speaker ring tones connect only when pressed."
+        "title": "Add {name}?",
+        "description": "Home Assistant can hear this tag. You get battery, motion, where it was last heard, and Find it to make it ring. Nothing is needed from the Milwaukee app."
       },
-      "user": {
+      "pick": {
+        "title": "Choose a tag",
+        "description": "Home Assistant can hear more than one tag. The closest one is first.",
         "data": {
-          "address": "Tag",
-          "name": "Custom Display Name (optional)"
+          "address": "Tag"
         },
-        "description": "Select a discovered Milwaukee ONE-KEY Bluetooth Tracking Tag."
+        "data_description": {
+          "address": "Shake a tag to see which one it is. The one you shook moves to the top the next time you open this."
+        }
+      },
+      "reconfigure": {
+        "title": "Change settings for {name}",
+        "description": "Most people never need to change these.",
+        "data": {
+          "presence_timeout": "Count as away after",
+          "owner_key": "Owner key (optional)"
+        },
+        "data_description": {
+          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Keep this above 180 seconds.",
+          "owner_key": "Most people never need this. It turns on the tag's own motion counter. Leave it empty if you are not sure."
+        }
       }
+    },
+    "progress": {
+      "searching": "Listening for tags for up to {seconds} seconds. A resting tag checks in about once a minute. Shake it to wake it."
+    },
+    "create_entry": {
+      "ready": "{name} is added. To add its card, open a dashboard, choose Edit, then Add card, and pick ONE-KEY tag."
+    },
+    "abort": {
+      "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
+      "already_in_progress": "This tag is already being set up in another window.",
+      "no_devices_found": "No new ONE-KEY tags heard. Shake the tag, keep it near a Bluetooth adapter or proxy, then try again.",
+      "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
+      "not_supported": "This Bluetooth device is not a Milwaukee ONE-KEY tracking tag.",
+      "reconfigure_successful": "Settings saved."
+    },
+    "error": {
+      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f, or leave it empty."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings for {name}",
+        "description": "Most people never need to change these.",
+        "data": {
+          "presence_timeout": "Count as away after",
+          "owner_key": "Owner key (optional)"
+        },
+        "data_description": {
+          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Keep this above 180 seconds.",
+          "owner_key": "Most people never need this. It turns on the tag's own motion counter. Leave it empty if you are not sure."
+        }
+      }
+    },
+    "error": {
+      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f, or leave it empty."
     }
   },
   "entity": {
@@ -69,21 +113,43 @@
       },
       "sensor_byte": {
         "name": "Telemetry Status Code"
+      },
+      "ring_status": {
+        "name": "Find it status",
+        "state": {
+          "idle": "Ready",
+          "waiting": "Waiting for the tag to check in",
+          "connecting": "Ringing",
+          "rang": "Rang",
+          "failed": "Could not ring"
+        }
       }
     }
   },
-  "options": {
-    "error": {
-      "invalid_owner_key": "Owner key must be exactly 16 hexadecimal characters (8 bytes), or blank."
+  "exceptions": {
+    "unloading": {
+      "message": "Home Assistant is restarting or reloading {name}. Try again in a moment."
     },
-    "step": {
-      "init": {
-        "data": {
-          "owner_key": "Optional 8-Byte Owner Key (16 hex chars, for RTC write & hardware counter)",
-          "presence_timeout": "Bluetooth Presence Timeout (seconds)"
-        },
-        "description": "At rest, the 48-21-2301 tag beacons approximately once every 60-90 seconds to conserve its sealed coin cell. All passive sensors and all 3 speaker ring tones work without an owner key."
-      }
+    "no_connectable_bluetooth": {
+      "message": "Find it needs a Bluetooth adapter or proxy that can connect. Your proxies can only listen. Turn on active connections on a proxy, then try again."
+    },
+    "tag_away": {
+      "message": "{name} has not been heard since {last_seen}. It is out of range or its battery is flat. Bring it near a Bluetooth adapter or proxy, then try again."
+    },
+    "tag_asleep": {
+      "message": "{name} did not check in within {seconds} seconds. It may be resting or too far away. Shake it to wake it, then try again."
+    },
+    "busy": {
+      "message": "{name} is already being asked to ring. Wait for that to finish."
+    },
+    "cooldown": {
+      "message": "{name} was just checked. Try again in {seconds} seconds. This protects its battery."
+    },
+    "cannot_connect": {
+      "message": "Could not reach {name}. Move it closer to a Bluetooth adapter or proxy, then try again."
+    },
+    "speaker_busy": {
+      "message": "{name} is already playing a sound. Try again when it stops."
     }
   }
 }

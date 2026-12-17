@@ -98,6 +98,18 @@ SENSORS: tuple[OneKeySensorDescription, ...] = (
 )
 
 
+RING_STATUS_OPTIONS = ["idle", "waiting", "connecting", "rang", "failed"]
+
+RING_STATUS = SensorEntityDescription(
+    key="ring_status",
+    translation_key="ring_status",
+    device_class=SensorDeviceClass.ENUM,
+    options=RING_STATUS_OPTIONS,
+    icon="mdi:bell-badge-outline",
+    entity_category=EntityCategory.DIAGNOSTIC,
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: MilwaukeeOneKeyConfigEntry,
@@ -106,7 +118,10 @@ async def async_setup_entry(
     """Set up Milwaukee ONE-KEY sensor entities."""
     coordinator = entry.runtime_data
     async_add_entities(
-        MilwaukeeOneKeySensor(coordinator, desc) for desc in SENSORS
+        [
+            *(MilwaukeeOneKeySensor(coordinator, desc) for desc in SENSORS),
+            MilwaukeeOneKeyRingStatusSensor(coordinator, RING_STATUS),
+        ]
     )
 
 
@@ -133,3 +148,24 @@ class MilwaukeeOneKeySensor(MilwaukeeOneKeyEntity, SensorEntity):
             return None
         attrs = self.entity_description.attrs_fn(self.coordinator.state)
         return attrs or None
+
+
+class MilwaukeeOneKeyRingStatusSensor(MilwaukeeOneKeyEntity, SensorEntity):
+    """What Find it is doing right now: waiting for the tag, ringing, done or failed."""
+
+    def __init__(
+        self,
+        coordinator: MilwaukeeOneKeyCoordinator,
+        desc: SensorEntityDescription,
+    ) -> None:
+        super().__init__(coordinator, desc.key)
+        self.entity_description = desc
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.ring_status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        changed = self.coordinator.ring_status_changed
+        return {"changed": changed.isoformat()} if changed else None
