@@ -181,3 +181,13 @@ async def test_reconfigure_updates_settings_not_identity(hass, caplog) -> None:
     assert entry.unique_id == TAG_ADDRESS
     assert entry.data == {"address": TAG_ADDRESS, "tag_id_hex": "aabbcc"}
     assert "update listener" not in caplog.text
+
+
+async def test_user_only_added_tags_heard_still_listens(hass, fake_bt) -> None:
+    await _entry(hass)
+    fake_bt.heard = [make_info()]
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.SHOW_PROGRESS
+    assert result["step_id"] == "searching"

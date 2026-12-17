@@ -30,10 +30,10 @@
       }
     },
     "progress": {
-      "searching": "Listening for tags for up to {seconds} seconds. A resting tag checks in about once a minute. Shake it to wake it."
+      "searching": "Listening for new tags for up to {seconds} seconds. Tags you already added are not listed. A resting tag checks in about once a minute. Shake it to wake it."
     },
     "create_entry": {
-      "ready": "{name} is added. To add its card, open a dashboard, choose Edit, then Add card, and pick ONE-KEY tag."
+      "ready": "{name} is added. To add its card, open a dashboard, choose Edit, then Add card. Choose By card and search for ONE-KEY."
     },
     "abort": {
       "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",

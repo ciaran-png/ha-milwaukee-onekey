@@ -37,14 +37,14 @@
 
 Good to know:
 - You need a Bluetooth adapter or an ESPHome Bluetooth proxy. If there is none, setup says so and links to the Bluetooth setup.
-- No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**, and shake the tag. Home Assistant listens for up to 90 seconds, because a resting tag only checks in about once a minute.
+- No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**, and shake the tag. Home Assistant listens for up to 90 seconds, because a resting tag only checks in about once a minute. Tags you already added are not listed.
 - A brand-new tag must be activated once in the Milwaukee ONE-KEY app. After that the app and account are not needed.
 - **Find it** rings the tag. A resting tag answers at its next check-in, which can take up to about 90 seconds. The card shows when it is waiting, ringing, or could not reach the tag, and says why.
 - Settings (open the device's **Configure**, or **Reconfigure** from its menu): how long before the tag counts as away (default 600 seconds), and an optional owner key that most people never need.
 
 ### Dashboard card
 
-The integration ships its own card, so there is nothing else to install. Open a dashboard, choose **Edit**, then **Add card**, and pick **ONE-KEY tag**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
+The integration ships its own card, so there is nothing else to install. Open a dashboard, choose **Edit**, then **Add card**. Choose **By card**, search for **ONE-KEY**, and pick **ONE-KEY tag**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
 
 ```yaml
 type: custom:milwaukee-tag-card
