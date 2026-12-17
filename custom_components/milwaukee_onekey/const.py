@@ -30,7 +30,7 @@ MOTION_SOURCE_COUNTER = "counter"
 CONNECT_MAX_ATTEMPTS = 4
 CHECK_CONNECT_MAX_ATTEMPTS = 2
 CONNECT_TIMEOUT_SECONDS = 45.0
-GATT_SESSION_TIMEOUT_SECONDS = 15.0
+GATT_SESSION_TIMEOUT_SECONDS = 25.0  # keyed reads with retries, then status and firmware
 GATT_COOLDOWN_SECONDS = 15.0
 # The tag beacons every 3 s. Connect at once when a scanner that can connect
 # heard it within this window; otherwise wait up to WAKE_WAIT for one to.

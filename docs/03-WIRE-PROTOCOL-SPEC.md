@@ -11,7 +11,7 @@ Independent protocol documentation derived from live RF/BLE observation of user-
 | **BLE SoC (`0x2A24`)** | STMicroelectronics `BlueNRG-LP` (Cortex-M0+, Bluetooth LE 5.2) |
 | **Firmware (`0x2A26` / `0x7F`)** | `'02020200'` (`2.2.2.0`) |
 | **Internal Codename (`reg 0x0023`)** | `'NextGen Tracker'` |
-| **NFC Front-End** | `ISO 15693-3` (NFC-V vicinity tag, `13.56 MHz`. The Bluetooth side advertises every `3.0 s` with or without an NFC field, see section 2.4) |
+| **NFC Front-End** | `ISO 15693-3` (NFC-V vicinity tag, `13.56 MHz`). The Bluetooth side advertises every `3.0 s` still or moving (section 2.4); the effect of an NFC field on it was not measured |
 | **IEEE BLE OUI** | `60:F0:AA` (`connectable = True`, default ATT `MTU = 23`) |
 | **Beacon Duty Cycle** | Status advert every `3.0 s` at all times, still or moving, plus a short burst of the rolling frame about once a minute (measured Thu 12/17/2026, see section 2.4; this replaces an earlier `~60–90 s at rest` claim, which was wrong). `~12 s` automatic GATT idle-disconnect watchdog |
 

@@ -326,3 +326,16 @@ async def test_find_it_cancels_a_running_check(hass, fake_bt) -> None:
         await coord.async_ring_tag(1)
     assert coord._check_task.cancelled()
     assert coord.ring_status == "rang"
+
+
+async def test_adding_and_clearing_the_key_adds_and_removes_motion(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"presence_timeout": 600, "owner_key": ""})
+    assert _entity(hass, "sensor", "motion_count") is None
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "owner_key": KEY})
+    await hass.async_block_till_done()
+    assert _entity(hass, "sensor", "motion_count") is not None
+    assert entry.runtime_data.has_owner_key
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "owner_key": ""})
+    await hass.async_block_till_done()
+    for platform, key in MOTION:
+        assert _entity(hass, platform, key) is None

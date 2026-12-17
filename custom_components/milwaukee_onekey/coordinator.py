@@ -608,10 +608,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         if not check and self._check_task is not None and not self._check_task.done():
             # A movement check never holds up Find it or Sync.
             self._check_task.cancel()
-            try:
-                await self._check_task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
+            # asyncio.wait does not raise, so our own cancellation still propagates.
+            await asyncio.wait([self._check_task])
         if self._gatt_lock.locked():
             raise self._error("busy")
         if tone is None and not check and self._last_sync_mono > 0:
