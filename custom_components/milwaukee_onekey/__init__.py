@@ -1,6 +1,8 @@
 """The Milwaukee ONE-KEY BLE integration."""
 from __future__ import annotations
 
+import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -11,7 +13,9 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, STORAGE_VERSION
 from .coordinator import MilwaukeeOneKeyCoordinator
-from .frontend import async_register_card
+from .frontend import async_register_card, async_unregister_card
+
+_LOGGER = logging.getLogger(__name__)
 
 type MilwaukeeOneKeyConfigEntry = ConfigEntry[MilwaukeeOneKeyCoordinator]
 
@@ -43,6 +47,11 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: MilwaukeeOneKeyConfigEntry
 ) -> bool:
     """Set up Milwaukee ONE-KEY from a config entry."""
+    try:
+        # Puts the card resource back if the last tag was removed and a new one added in this run.
+        await async_register_card(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Could not load the card", exc_info=True)
     coordinator = MilwaukeeOneKeyCoordinator(hass, entry)
     if not coordinator.has_owner_key:
         _remove_owner_key_entities(hass, coordinator.address)
@@ -95,5 +104,6 @@ async def async_unload_entry(
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Clean up persisted Store file when entry is deleted."""
+    """Clean up the saved Store file. The last tag removed takes the card resource too."""
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
+    await async_unregister_card(hass, entry.entry_id)

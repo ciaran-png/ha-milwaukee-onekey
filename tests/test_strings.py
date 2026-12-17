@@ -42,3 +42,13 @@ def test_plain_words() -> None:
     for text in _walk({k: v for k, v in STRINGS.items() if k != "entity"}):
         for word in banned:
             assert word not in text, (word, text)
+
+
+def test_done_screens_have_card_variants() -> None:
+    done = STRINGS["config"]["create_entry"]
+    assert "Community" in done["ready"] and "By card" in done["ready"]
+    assert "refresh the page first, then" not in done["ready"]
+    assert "{dashboard}" in done["ready_card"]
+    assert "{dashboard}" in done["ready_card_failed"]
+    assert STRINGS["selector"]["add_card"]["options"]["not_now"] == "Not now"
+    assert STRINGS["config"]["step"]["add_card"]["data_description"]["dashboard"]

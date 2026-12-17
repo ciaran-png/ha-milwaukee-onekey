@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -30,6 +31,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
+from .card_setup import NOT_NOW, async_dashboard_choices, async_finish_card, pick_default
 from .const import (
     CONF_MOTION_CHECK_MINUTES,
     CONF_OWNER_KEY,
@@ -41,13 +43,25 @@ from .const import (
     MAX_PRESENCE_TIMEOUT,
     MIN_PRESENCE_TIMEOUT,
 )
+from .frontend import CARD_TYPE, async_register_card
 from .protocol import decode_onekey_advertisement, parse_owner_key_hex
+
+_LOGGER = logging.getLogger(__name__)
 
 DEFAULT_TAG_TITLE = "ONE-KEY tag"
 SEARCH_TIMEOUT_SECONDS = 90
 BLUETOOTH_SETUP_URL = (
     "https://my.home-assistant.io/redirect/config_flow_start/?domain=bluetooth"
 )
+CONF_DASHBOARD = "dashboard"
+
+
+async def _async_load_card(hass: Any) -> None:
+    """Make sure dashboards load the card. Never stops the setup dialog."""
+    try:
+        await async_register_card(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Could not load the card", exc_info=True)
 
 
 def _is_verified_onekey_tag(
@@ -149,6 +163,9 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovery_info: BluetoothServiceInfoBleak | None = None
         self._discovered_devices: dict[str, BluetoothServiceInfoBleak] = {}
         self._search_task: asyncio.Task[BluetoothServiceInfoBleak | None] | None = None
+        # Dashboards offered for the card, and the one picked.
+        self._card_choices: list[tuple[str, str]] | None = None
+        self._card_dashboard: str | None = None
 
     @staticmethod
     @callback
@@ -161,6 +178,8 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         self, discovery_info: BluetoothServiceInfoBleak
     ) -> ConfigFlowResult:
         """Handle automatic Bluetooth discovery."""
+        # A tag found at boot starts here before any entry exists, so load the card now.
+        await _async_load_card(self.hass)
         if not _is_verified_onekey_tag(discovery_info):
             return self.async_abort(reason="not_supported")
         await self.async_set_unique_id(discovery_info.address.upper())
@@ -178,12 +197,63 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._discovery_info is not None
         name = _default_title_from_info(self._discovery_info)
         if user_input is not None:
+            if self._card_choices is None:
+                try:
+                    self._card_choices = await async_dashboard_choices(self.hass)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Could not list dashboards for the card", exc_info=True)
+                    self._card_choices = []
+                if self._card_choices:
+                    return await self.async_step_add_card()
             return self._create_entry(self._discovery_info)
         self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",
             description_placeholders={"name": name},
         )
+
+    async def async_step_add_card(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Last, optional step: put the card on a dashboard."""
+        assert self._discovery_info is not None and self._card_choices
+        if user_input is not None:
+            self._card_dashboard = user_input[CONF_DASHBOARD]
+            return self._create_entry(self._discovery_info)
+        options = [
+            SelectOptionDict(value=key, label=title) for key, title in self._card_choices
+        ]
+        options.append(SelectOptionDict(value=NOT_NOW, label="Not now"))
+        return self.async_show_form(
+            step_id="add_card",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_DASHBOARD, default=pick_default(self._card_choices)
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            mode=SelectSelectorMode.LIST,
+                            translation_key="add_card",
+                        )
+                    )
+                }
+            ),
+            last_step=True,
+            description_placeholders={
+                "name": _default_title_from_info(self._discovery_info)
+            },
+        )
+
+    async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
+        """The entry is set up and its device exists: add the card if asked. Never fails setup."""
+        try:
+            return await async_finish_card(
+                self.hass, result, self._card_dashboard, CARD_TYPE
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Could not add the card", exc_info=True)
+            return result
 
     @callback
     def _create_entry(self, info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
@@ -215,6 +285,8 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Add a tag from the Add integration dialog."""
+        if user_input is None:
+            await _async_load_card(self.hass)
         if bluetooth.async_scanner_count(self.hass, connectable=False) == 0:
             return self.async_abort(
                 reason="no_bluetooth",

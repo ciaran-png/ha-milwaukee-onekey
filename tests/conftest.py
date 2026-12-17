@@ -111,7 +111,7 @@ async def hass(fake_bt):
     hass.config_entries = config_entries.ConfigEntries(hass, {})
     await bootstrap.async_load_base_functionality(hass)
     # Mark the manifest dependencies as loaded so none of them is set up.
-    for dep in ("bluetooth", "bluetooth_adapters", "http", "frontend"):
+    for dep in ("bluetooth", "bluetooth_adapters", "http", "frontend", "lovelace"):
         hass.config.components.add(dep)
     hass.http = MagicMock(async_register_static_paths=AsyncMock())
     with (

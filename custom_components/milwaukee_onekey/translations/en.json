@@ -6,6 +6,16 @@
         "title": "Add {name}?",
         "description": "Home Assistant can hear this tag. You get battery, where it was last heard, and Find it to make it ring. Nothing is needed from the Milwaukee app. To also see when the tag moved, add its owner key later under Configure."
       },
+      "add_card": {
+        "title": "Add the card to a dashboard?",
+        "description": "Put the {name} card on a dashboard now. It goes at the end, and you can move or remove it later.",
+        "data": {
+          "dashboard": "Dashboard"
+        },
+        "data_description": {
+          "dashboard": "Only dashboards you have edited yourself are listed. Choose Not now to skip this."
+        }
+      },
       "pick": {
         "title": "Choose a tag",
         "description": "Home Assistant can hear more than one tag. The closest one is first.",
@@ -35,7 +45,9 @@
       "searching": "Listening for new tags for up to {seconds} seconds. Tags you already added are not listed. Adapters and proxies miss many of a tag's signals, so this can take a minute."
     },
     "create_entry": {
-      "ready": "{name} is added. To add its card, refresh the page first, then open a dashboard, choose Edit, then Add card. Choose By card and search for ONE-KEY."
+      "ready": "{name} is added. To add its card, open a dashboard, choose Edit, then Add card. It opens on By entity: pick any of the tag's sensors, then scroll the cards on the right past Suggestions to ONE-KEY tag under Community. Or choose By card and search for ONE-KEY. If this browser tab showed a dashboard before setup, refresh the page first.",
+      "ready_card": "{name} is added. Its card is on the {dashboard} dashboard. If this browser tab showed a dashboard before setup, refresh the page once.",
+      "ready_card_failed": "{name} is added. The card could not be added to {dashboard}. To add its card, open a dashboard, choose Edit, then Add card. It opens on By entity: pick any of the tag's sensors, then scroll the cards on the right past Suggestions to ONE-KEY tag under Community. Or choose By card and search for ONE-KEY. If this browser tab showed a dashboard before setup, refresh the page first."
     },
     "abort": {
       "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
@@ -160,6 +172,13 @@
     },
     "motion_not_read": {
       "message": "{name} answered, but its motion counter could not be read, so nothing was updated. Try again in a minute."
+    }
+  },
+  "selector": {
+    "add_card": {
+      "options": {
+        "not_now": "Not now"
+      }
     }
   }
 }
