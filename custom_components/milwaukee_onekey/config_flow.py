@@ -184,15 +184,6 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
             if _is_verified_onekey_tag(info, allow_proximity=True):
                 self._discovered_devices[addr] = info
 
-    @callback
-    def _heard_only_added_tags(self) -> bool:
-        current_ids = self._async_current_ids(include_ignore=False)
-        return any(
-            info.address.upper() in current_ids
-            for info in bluetooth.async_discovered_service_info(self.hass, connectable=False)
-            if _is_verified_onekey_tag(info, allow_proximity=True)
-        )
-
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -204,9 +195,6 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         self._collect_heard_tags()
         if not self._discovered_devices:
-            if self._heard_only_added_tags():
-                # Everything nearby is set up already; say so instead of a 90 s wait.
-                return self.async_abort(reason="all_added")
             return await self.async_step_searching()
         return await self.async_step_pick()
 

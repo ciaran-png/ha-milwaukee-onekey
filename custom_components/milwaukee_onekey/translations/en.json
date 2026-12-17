@@ -36,11 +36,10 @@
       "ready": "{name} is added. To add its card, open a dashboard, choose Edit, then Add card, and pick ONE-KEY tag."
     },
     "abort": {
-      "all_added": "Every ONE-KEY tag Home Assistant can hear is already set up. To add another tag, shake it so it checks in, then try again.",
       "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
       "already_in_progress": "This tag is already being set up in another window.",
-      "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
       "no_devices_found": "No new ONE-KEY tags heard. Tags you already added are not listed. Shake the tag, keep it near a Bluetooth adapter or proxy, then try again.",
+      "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
       "not_supported": "This Bluetooth device is not a Milwaukee ONE-KEY tracking tag.",
       "reconfigure_successful": "Settings saved."
     },
