@@ -30,7 +30,9 @@ MOTION_SOURCE_COUNTER = "counter"
 # GATT connection safety caps to protect the non-replaceable coin cell
 CONNECT_MAX_ATTEMPTS = 4
 CHECK_CONNECT_MAX_ATTEMPTS = 2
-CONNECT_TIMEOUT_SECONDS = 45.0
+# One try can take 20 s and fail even on a receiver that hears the tag well.
+# Leave room for a third try, which may go through another receiver.
+CONNECT_TIMEOUT_SECONDS = 60.0
 GATT_SESSION_TIMEOUT_SECONDS = 25.0  # keyed reads with retries, then status and firmware
 GATT_COOLDOWN_SECONDS = 15.0
 # The tag beacons every 3 s. Connect at once when a scanner that can connect

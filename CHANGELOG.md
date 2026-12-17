@@ -2,7 +2,8 @@
 
 ## 0.2.1, 2026-12-17
 
-- The room lookup no longer uses a Home Assistant call that is being retired, so it stops putting a warning in the log. Nothing else changes.
+- The room lookup no longer uses a Home Assistant call that is being retired, so it stops putting a warning in the log.
+- Find it and Sync keep trying for up to a minute, so they can fall back to another receiver when the nearest one hears the tag but cannot connect.
 
 ## 0.2.0, 2026-12-17
 
