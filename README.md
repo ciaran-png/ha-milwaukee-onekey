@@ -27,25 +27,37 @@
 
 ---
 
-## Installation
+## Set up
 
-### Option 1: HACS (Recommended)
+1. Install with HACS: open **HACS**, choose **Custom repositories**, add `https://github.com/ciaran-png/ha-milwaukee-onekey` as an **Integration**, download it, then restart Home Assistant. (Or copy `custom_components/milwaukee_onekey` into `/config/custom_components/` and restart.)
+2. Shake the tag. Home Assistant shows it under **Settings > Devices and services > Discovered**.
+3. Choose **Add**, then **Submit**. That is all. Rename the tag or pick an area on the last screen if you like.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-milwaukee-onekey&category=integration)
 
-1. Open **HACS → Integrations → ⋮ (top right) → Custom repositories**.
-2. Add `https://github.com/ciaran-png/ha-milwaukee-onekey` with category **Integration**, then click **Download**.
-3. Restart Home Assistant. Shake your tag (or tap an NFC reader to its face) to wake it into fast `3.0 s` advertising — it will appear automatically under **Settings → Devices & services → Discovered**.
+Good to know:
+- You need a Bluetooth adapter or an ESPHome Bluetooth proxy. If there is none, setup says so and links to the Bluetooth setup.
+- No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**, and shake the tag. Home Assistant listens for up to 90 seconds, because a resting tag only checks in about once a minute.
+- A brand-new tag must be activated once in the Milwaukee ONE-KEY app. After that the app and account are not needed.
+- **Find it** rings the tag. A resting tag answers at its next check-in, which can take up to about 90 seconds. The card shows when it is waiting, ringing, or could not reach the tag, and says why.
+- Settings (open the device's **Configure**, or **Reconfigure** from its menu): how long before the tag counts as away (default 600 seconds), and an optional owner key that most people never need.
 
-### Option 2: Manual Copy
+### Dashboard card
 
-Copy `custom_components/milwaukee_onekey` into your Home Assistant `/config/custom_components/` directory and restart Home Assistant.
+The integration ships its own card, so there is nothing else to install. Open a dashboard, choose **Edit**, then **Add card**, and pick **ONE-KEY tag**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
 
-> **Note on Factory Activation:** Brand-new tags ship broadcasting a 5-byte unactivated frame (`01 00 <3B TagID>`). Activate the tag once in the Milwaukee ONE-KEY app so it switches to its 14-byte telemetry frame (`01 00 <3B TagID> <telemetry>`), then close or delete the app — no account or key is needed afterwards.
+```yaml
+type: custom:milwaukee-tag-card
+device: <your tag's device id>
+find_tone: "1"      # 1, 2 or 3
+layout: full        # or compact
+```
+
+The card loads on every dashboard, including YAML dashboards, with no resource entry. It does not load on Google Cast displays. Card suggestions when you pick one of the tag's entities need Home Assistant 2026.6 or newer.
 
 ---
 
-## Entities (14 Total)
+## Entities (15 Total)
 
 | Entity | Type | Unit / Class | Default | Description |
 |---|---|---|---|---|
@@ -62,6 +74,7 @@ Copy `custom_components/milwaukee_onekey` into your Home Assistant `/config/cust
 | `Activated` | `binary_sensor` | diagnostic | Enabled | `on` when broadcasting the 14-byte activated frame (vs. 5-byte factory frame) |
 | `Last Seen` | `sensor` | `timestamp` | Disabled | Timestamp of the most recent passive BLE packet (disabled by default to spare recorder writes) |
 | `Signal Strength` | `sensor` | `dBm` | Disabled | Passive BLE RSSI (exposes `calibrated_rssi_1m_dbm = -56` attribute from interleaved proximity frames) |
+| `Find it status` | `sensor` | enum, diagnostic | Enabled | What Find it is doing: Ready, Waiting for the tag to check in, Ringing, Rang, Could not ring. Used by the card |
 | `Telemetry Status Code` | `sensor` | raw byte | Disabled | Raw byte 5 / internal register `0xA048` (`0x76` nominal) |
 
 ---
