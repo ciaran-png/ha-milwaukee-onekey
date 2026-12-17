@@ -92,6 +92,13 @@ def _scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | Non
     return "Bluetooth Adapter"
 
 
+def _entry_ids(device: dr.DeviceEntry) -> list[str]:
+    """Return the config entry ids of a device, on newer and older Home Assistant."""
+    if hasattr(type(device), "config_entry_id") or "config_entry_id" in vars(device):
+        return [device.config_entry_id] if device.config_entry_id else []
+    return list(getattr(device, "config_entries", ()) or ())
+
+
 def _receiver_devices(registry: dr.DeviceRegistry, source: str) -> list[dr.DeviceEntry]:
     """Return the registry devices that carry the receiver's address."""
     found: list[dr.DeviceEntry] = []
@@ -131,7 +138,7 @@ def scanner_room_name(hass: HomeAssistant, source: str | None) -> str | None:
                 break
     if area_id is None:
         for device in devices:
-            for entry_id in getattr(device, "config_entries", ()) or ():
+            for entry_id in _entry_ids(device):
                 area_id = next(
                     (
                         d.area_id
