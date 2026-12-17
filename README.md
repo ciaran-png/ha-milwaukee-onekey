@@ -20,27 +20,38 @@
 - **First local Home Assistant integration & wire-protocol spec for Milwaukee ONE-KEY (`48-21-2301`):** Decodes Milwaukee's `0x0165` (`357`) and byte-swapped `0x6501` (`25857`) passive BLE advertisements and `0xFDF5` / `80c7b47e-0d04-44d9-9fa7-245e83c4fc66` GATT command pipe directly on your LAN.
 - **Zero password, zero cloud account, and zero GPS required:**
   - The official mobile app withholds coin-cell battery and status updates unless cloud Location Services are enabled.
-  - **`milwaukee_onekey`** decodes **Coin-Cell Battery %**, **3-Axis Accelerometer Motion (`moving`)**, **Last Motion Timestamp**, **Motion Event Counter**, **Nearest BLE Scanner / Room Proxy**, **BLE RSSI**, and triggers **all 3 built-in Speaker Ring Tones (`Tone 1`, `Tone 2`, `Tone 3`)** completely locally with **zero owner password or cloud token required**.
+  - **`milwaukee_onekey`** decodes **Coin-Cell Battery %**, **Nearest BLE Scanner / Room Proxy** and **BLE RSSI**, and triggers **all 3 built-in Speaker Ring Tones (`Tone 1`, `Tone 2`, `Tone 3`)** completely locally with **no owner key or cloud token required**.
+  - With the optional owner key it also reads the tag's own **motion counter** (register `0xA056`) on a timer you choose, for **Motion**, **Last Motion** and **Motion Events**. See [Motion and the owner key](#motion-and-the-owner-key).
 - **Engineered for the sealed 3-year coin cell (`CR3032`):**
-  - **Zero background GATT polling:** Steady-state tracking and telemetry run **100% passively** from advertisements and persist across Home Assistant restarts via `Store`.
-  - **Sub-second wake-aware speaker ring:** At rest, the `48-21-2301` beacons every `~60–90 s` (and switches to fast `3.0 s` bursts on accelerometer motion or a `13.56 MHz` NFC field pulse). Pressing **`Ring Tag (Tone 1 / 2 / 3)`** connects immediately if awake — or waits passively for the next chirp, sends the 9-byte `0x77` ring frame, and disconnects in `< 0.5 s`.
+  - **No background connections without the owner key:** battery, range and room come passively from advertisements and persist across Home Assistant restarts via `Store`. With the key, one short connection per movement check (default every 30 minutes, 0 turns it off).
+  - **Find it connects at once:** the tag sends a status advert about every `3.0 s`, still or moving (measured on one activated tag, Thu 12/17/2026). Pressing **`Ring Tag (Tone 1 / 2 / 3)`** connects as soon as an adapter or proxy that can connect has heard the tag in the last 2 minutes, sends the 9-byte `0x77` ring frame, and disconnects.
 
 ---
 
 ## Set up
 
 1. Install with HACS: open **HACS**, choose **Custom repositories**, add `https://github.com/ciaran-png/ha-milwaukee-onekey` as an **Integration**, download it, then restart Home Assistant. (Or copy `custom_components/milwaukee_onekey` into `/config/custom_components/` and restart.)
-2. Shake the tag. Home Assistant shows it under **Settings > Devices and services > Discovered**.
+2. Bring the tag near a Bluetooth adapter or proxy. Home Assistant shows it under **Settings > Devices and services > Discovered**.
 3. Choose **Add**, then **Submit**. That is all. Rename the tag or pick an area on the last screen if you like.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-milwaukee-onekey&category=integration)
 
 Good to know:
 - You need a Bluetooth adapter or an ESPHome Bluetooth proxy. If there is none, setup says so and links to the Bluetooth setup.
-- No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**, and shake the tag. Home Assistant listens for up to 90 seconds, because a resting tag only checks in about once a minute. Tags you already added are not listed.
+- No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**. Home Assistant listens for up to 90 seconds. The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them, so it can take a minute to be heard. Tags you already added are not listed.
 - A brand-new tag must be activated once in the Milwaukee ONE-KEY app. After that the app and account are not needed.
-- **Find it** rings the tag. A resting tag answers at its next check-in, which can take up to about 90 seconds. The card shows when it is waiting, ringing, or could not reach the tag, and says why.
-- Settings (open the device's **Configure**, or **Reconfigure** from its menu): how long before the tag counts as away (default 600 seconds), and an optional owner key that most people never need.
+- **Find it** rings the tag. It connects at once when an adapter or proxy that can connect heard the tag in the last 2 minutes; otherwise it waits up to a minute for one to, and gives up after 45 seconds of trying to connect. The card shows when it is waiting, ringing, or could not reach the tag, and says why. What limits it: a proxy that can only listen cannot ring the tag, and a weak link to a far proxy can take several tries (one connection took 7.7 s and another 19.5 s on 12/17/2026).
+- Settings (open the device's **Configure**, or **Reconfigure** from its menu): how long before the tag counts as away (default 600 seconds), an optional owner key, and how often to check for movement when the key is set.
+
+### Motion and the owner key
+
+Without the owner key there is no motion data, and the Motion, Last Motion and Motion Events entities are not created. 0.1.0 showed them for everyone, read from advert bytes that turned out not to carry motion; see [CHANGELOG.md](CHANGELOG.md).
+
+With the owner key, Home Assistant reads the tag's own motion counter:
+- **Check for movement every** (default 30 minutes, 0 turns it off). Each check is one short connection, which uses a little of the sealed coin cell, so do not set it very low. **Sync Tag Status** also checks.
+- **Motion Events** is the tag's own number. **Last Motion** is the time of the check that noticed the number went up, not the moment the tag moved, which can be up to one interval earlier. **Motion** turns on for 2 minutes after such a check.
+- The first check after setup, a restart or a new key only records the number. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
+- Checks are skipped quietly when the tag is out of range, while Find it or Sync runs, and for longer after a failed check.
 
 ### Dashboard card
 
@@ -61,35 +72,37 @@ The card loads on every dashboard, including YAML dashboards, with no resource e
 
 ---
 
-## Entities (15 Total)
+## Entities (15 with the owner key, 12 without)
 
 | Entity | Type | Unit / Class | Default | Description |
 |---|---|---|---|---|
 | `Battery` | `sensor` | `%` (`battery`) | Enabled | Coin-cell battery level decoded passively from active `0x0165` telemetry frames and persisted in `Store` |
-| `Motion` | `binary_sensor` | `moving` | Enabled | Turns `on` when the tag's 3-axis accelerometer broadcasts an active motion frame |
-| `Last Motion` | `sensor` | `timestamp` | Enabled | UTC timestamp of the most recent accelerometer motion event |
-| `Motion Events` | `sensor` | count | Enabled | Cumulative motion episodes observed (or hardware `0xA056` wake counter if optional `owner_key` is set) |
+| `Motion` | `binary_sensor` | `moving` | Owner key only | `on` for 2 minutes after a check notices the tag's motion counter went up |
+| `Last Motion` | `sensor` | `timestamp` | Owner key only | Time of the check that noticed movement (the move itself was earlier) |
+| `Motion Events` | `sensor` | count | Owner key only | The tag's own motion counter, register `0xA056`, as of the last check |
 | `Nearest Scanner` | `sensor` | text | Enabled | Friendly name of the Home Assistant adapter or ESPHome BLE proxy hearing the tag |
 | `Ring Tag (Tone 1)` | `button` | `identify` | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 1 (`0x77` / `0x08`) |
 | `Ring Tag (Tone 2)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 2 (`0x77` / `0x01`) |
 | `Ring Tag (Tone 3)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 3 (`0x77` / `0x02`) |
-| `Sync Tag Status` | `button` | config | Enabled | Queries firmware (`0x7F`) & status (`0x7E`) on next wake (15 s cooldown; do not automate on a fast timer) |
+| `Sync Tag Status` | `button` | config | Enabled | Reads status (`0x7E`) and firmware (`0x7F`), and with the owner key the motion counter; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
 | `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`) |
 | `Activated` | `binary_sensor` | diagnostic | Enabled | `on` when broadcasting the 14-byte activated frame (vs. 5-byte factory frame) |
 | `Last Seen` | `sensor` | `timestamp` | Disabled | Timestamp of the most recent passive BLE packet (disabled by default to spare recorder writes) |
 | `Signal Strength` | `sensor` | `dBm` | Disabled | Passive BLE RSSI (exposes `calibrated_rssi_1m_dbm = -56` attribute from interleaved proximity frames) |
-| `Find it status` | `sensor` | enum, diagnostic | Enabled | What Find it is doing: Ready, Waiting for the tag to check in, Ringing, Rang, Could not ring. Used by the card |
+| `Find it status` | `sensor` | enum, diagnostic | Enabled | What Find it is doing: Ready, Waiting to hear the tag, Ringing, Rang, Could not ring. Used by the card |
 | `Telemetry Status Code` | `sensor` | raw byte | Disabled | Raw byte 5 / internal register `0xA048` (`0x76` nominal) |
 
 ---
 
 ## Example Automations
 
-### Alert if a tagged tool bag or Pelican case moves after hours
+### Alert if a tagged tool bag or case moved overnight (owner key needed)
+
+Motion comes from a check every so often (30 minutes by default), so this tells you the case moved since the last check, not the moment it moved. Set **Check for movement every** lower for a faster alert, at some cost to the coin cell.
 
 ```yaml
 automation:
-  - alias: "Shop Security — Alert when Milwaukee tagged tool case moves overnight"
+  - alias: "Shop security: alert when the tagged tool case moved overnight"
     triggers:
       - trigger: state
         entity_id: binary_sensor.milwaukee_one_key_tag_motion
@@ -102,10 +115,11 @@ automation:
     actions:
       - action: notify.mobile_app
         data:
-          title: "Tool Case Moving"
+          title: "Tool case moved"
           message: >-
-            Motion detected near {{ states('sensor.milwaukee_one_key_tag_nearest_scanner') }}
-            (Battery {{ states('sensor.milwaukee_one_key_tag_battery') }}%).
+            The tool case moved since the last check. Last heard near
+            {{ states('sensor.milwaukee_one_key_tag_nearest_scanner') }}
+            (battery {{ states('sensor.milwaukee_one_key_tag_battery') }}%).
 ```
 
 ---

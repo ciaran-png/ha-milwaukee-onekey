@@ -11,9 +11,9 @@ Independent protocol documentation derived from live RF/BLE observation of user-
 | **BLE SoC (`0x2A24`)** | STMicroelectronics `BlueNRG-LP` (Cortex-M0+, Bluetooth LE 5.2) |
 | **Firmware (`0x2A26` / `0x7F`)** | `'02020200'` (`2.2.2.0`) |
 | **Internal Codename (`reg 0x0023`)** | `'NextGen Tracker'` |
-| **NFC Front-End** | `ISO 15693-3` (NFC-V vicinity tag; `13.56 MHz` RF carrier pulse wakes BLE into fast `3.0 s` advertising) |
+| **NFC Front-End** | `ISO 15693-3` (NFC-V vicinity tag, `13.56 MHz`. The Bluetooth side advertises every `3.0 s` with or without an NFC field, see section 2.4) |
 | **IEEE BLE OUI** | `60:F0:AA` (`connectable = True`, default ATT `MTU = 23`) |
-| **Beacon Duty Cycle** | Fast `3.00 s` period on initial wake / NFC field / motion; `~60–90 s` low-power cadence at stationary rest; `~12 s` automatic GATT idle-disconnect watchdog to protect the sealed 3-year coin cell |
+| **Beacon Duty Cycle** | Status advert every `3.0 s` at all times, still or moving, plus a short burst of the rolling frame about once a minute (measured Thu 12/17/2026, see section 2.4; this replaces an earlier `~60–90 s at rest` claim, which was wrong). `~12 s` automatic GATT idle-disconnect watchdog |
 
 ---
 
@@ -30,7 +30,7 @@ Bytes:   01 00 | AA BB CC
          ProdID  3-byte hardware Tag ID (matches register 0x0004)
 ```
 
-### 2.2 Activated Telemetry & Motion Frame (14 Bytes under `0x0165`)
+### 2.2 Activated Status Frame (14 Bytes under `0x0165`)
 
 Once activated, the `01 00` manufacturer payload expands from 5 bytes to 14 bytes:
 
@@ -40,13 +40,18 @@ Idle:    01 00 | AA BB CC | 76 | 00 | FF FF FF FF FF FF | FF
 Active:  01 00 | AA BB CC | 76 | 00 | 80 00 00 00 00 00 | 64
 ```
 
+Correction, Thu 12/17/2026: bytes `7..12` do **not** carry motion. On an activated tag they read `80 00 00 00 00 00`, and byte 6 reads `00`, while the tag lies still, during a 30 s shake and after it (section 2.4). Earlier versions of this document, and 0.1.0 of the integration, read `80 ..` as "moving"; that was wrong. Motion is in register `0xA056` (section 6).
+
+```text
+```
+
 | Byte Offset | Size | Field | Meaning |
 |---|---|---|---|
 | `0..1` | 2 B | `product_header` | `0x01 0x00` (`48-21-2301` Bluetooth Tracking Tag) |
 | `2..4` | 3 B | `tag_id` | Static 24-bit tag identifier (also stored in `reg 0x0004[2:5]`) |
 | `5` | 1 B | `sensor_byte` | Live mirror of internal 1-byte sensor register `0xA048` (observed `0x76 = 118` at room temperature) |
-| `6` | 1 B | `status_flags` | Status flag byte (`0x00` normal operation) |
-| `7..12` | 6 B | `motion_bitmap` | `FF FF FF FF FF FF` while stationary/idle. Upon accelerometer motion, switches to a 48-bit (`6-byte`) activity bitmap (`80 00 00 00 00 00` = MSB bit 47 active in the current 30-minute window; `48 × 1800 s = 24 h`) |
+| `6` | 1 B | `status_flags` | `0x00` in nearly every frame. Seen as `0x40` twice, at 13:04:36 and 13:05:02 on 12/17/2026; meaning unknown |
+| `7..12` | 6 B | `unknown` | `80 00 00 00 00 00` on an activated tag whether still or shaken. Not motion. Meaning unknown (`FF ..` seen in older captures) |
 | `13` | 1 B | `battery_pct` | `0xFF` (`255`) while stationary/unlatched; `0x00..0x64` (`0..100%`) coin-cell battery percentage in active telemetry frames (observed `0x64 = 100%` on fresh cell) |
 
 ### 2.3 Interleaved Rolling Proximity Frame (23 Bytes under `0x0165`)
@@ -61,6 +66,18 @@ Bytes:   02 15 | <rotating 128-bit proximity UUID> | 00 01 | 00 01 | C8
 - `byte[22] = 0xC8` (signed int8 `-56 dBm` calibrated 1-meter reference RSSI used for proximity range bars).
 
 ---
+
+### 2.4 Measurement, Thu 12/17/2026: advert rate and motion
+
+One activated tag, firmware `2.2.2.0`, over a few minutes. A software radio recorded every packet on advertising channel 37; four Home Assistant receivers logged what they passed on.
+
+- **Still for 4 minutes:** a status frame every `3.00 s` (gaps of 2.4 to 3.0 s), all identical, bytes `5..13` = `73 00 80 00 00 00 00 00 64`. A rolling proximity frame came in short bursts about once a minute.
+- **Held, and shaken for 30 s:** the same `3.0 s` period and the same bytes `6..12`. Nothing in the status frame changed with motion.
+- **What Home Assistant saw:** most packets never reached it. Each receiver passed on a status frame every 10 to 60 s, and Home Assistant does not call back again for an identical payload, so a fresh-looking time can still be a minute old. This is where the earlier `60–90 s at rest, 3 s on motion` claim came from.
+- **Register `0xA056` after the `0x003B` session opened:** first two bytes `99` before the shake, `105` during it and `106` after it was put down. While one connection stayed open the number did not change, and every second read sent about a second after the first got no reply. Connecting took `19.5 s` once and `7.7 s` once; three other attempts while the tag lay still did not find it.
+
+What this does not show: the counter's exact unit (it rose by 6 in 20 s of shaking), whether a still tag is always connectable, and the meaning of byte 6 (`0x40` twice) and bytes `7..12`.
+
 
 ## 3. GATT Table (`MTU = 23`)
 
@@ -139,4 +156,4 @@ The built-in piezo speaker accepts direct local ring commands **without** requir
 | `reg 0xA040` | 8 B | R/W | Rolling proximity beacon challenge/response |
 | `reg 0xA048` | 1 B | Read | Live 1-byte sensor register mirrored in passive advert byte 5 (`0x76`) |
 | `reg 0xA050` | 10 B | Read | Auxiliary log buffer (`00..00`) |
-| `reg 0xA056` | 12 B | Read (`0x003B` auth) | **Motion & Telemetry Summary:** `[wake_count: u16_be] [sensor_cur: u8] [sensor_ref: u8] [bucket_interval_s: u16_be = 1800] [flags: u16_be] [reserved: 4B]` (observed `wake_count` increment `11 -> 20` immediately on physical shake) |
+| `reg 0xA056` | 12 B | Read (`0x003B` auth) | **Motion & Telemetry Summary:** `[wake_count: u16_be] [sensor_cur: u8] [sensor_ref: u8] [bucket_interval_s: u16_be = 1800] [flags: u16_be] [reserved: 4B]` (a motion counter: `99 -> 105` during a shake and `106` after it on 12/17/2026; earlier `11 -> 20` on a shake). Read it after the session opens and retry a read that gets no reply; it stays the same for the length of one connection |
