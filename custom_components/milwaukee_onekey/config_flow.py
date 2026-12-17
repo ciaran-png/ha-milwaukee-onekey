@@ -88,7 +88,7 @@ def _settings_schema(timeout: int, owner_key: str) -> vol.Schema:
                 NumberSelectorConfig(
                     min=MIN_PRESENCE_TIMEOUT,
                     max=MAX_PRESENCE_TIMEOUT,
-                    step=30,
+                    step=1,
                     unit_of_measurement="seconds",
                     mode=NumberSelectorMode.BOX,
                 )
