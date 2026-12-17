@@ -154,6 +154,9 @@
     .head .find .label { display: inline; }
   }
   }
+  @container (max-width: 300px) {
+    .head > .chip { display: none; }
+  }
   @container (max-width: 260px) {
     .icon { display: none; }
     .foot { padding-left: 0; }
@@ -261,7 +264,7 @@
     }
 
     getGridOptions() {
-      return { columns: 6, min_columns: 4 };
+      return { columns: 12, min_columns: 6 };
     }
 
     _state(id) {
