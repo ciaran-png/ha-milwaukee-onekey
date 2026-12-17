@@ -198,11 +198,11 @@
     }
 
     static getStubConfig(hass) {
-      return { device: firstDevice(hass) };
+      return { device: firstDevice(hass), find_tone: "1", layout: "full" };
     }
 
     setConfig(config) {
-      if (!config || !config.device) throw new Error("Pick a tag in the card settings.");
+      if (!config) throw new Error("Pick a tag in the card settings.");
       this._config = { layout: "full", find_tone: "1", ...config };
       this._render();
     }
@@ -270,10 +270,19 @@
       const name = cfg.name || device?.name_by_user || device?.name || "ONE-KEY tag";
       const now = Date.now();
 
+      if (!cfg.device) {
+        this._lastHtml = null;
+        root.innerHTML = `<style>${STYLE}</style><ha-card style="--tag-accent: var(--error-color, #db4437)">
+          <div class="head" style="align-items: flex-start"><div class="icon"><ha-icon icon="mdi:tag-outline"></ha-icon></div>
+          <div class="titles"><div class="name">ONE-KEY tag</div>
+          <div class="unavail">No tag picked yet. Add a tag under Settings, Devices and services, then pick it in the card settings.</div></div></div></ha-card>`;
+        return;
+      }
+
       if (!Object.keys(ents).length) {
         this._lastHtml = null;
         root.innerHTML = `<style>${STYLE}</style><ha-card style="--tag-accent: var(--error-color, #db4437)">
-          <div class="head"><div class="icon"><ha-icon icon="mdi:tag-outline"></ha-icon></div>
+          <div class="head" style="align-items: flex-start"><div class="icon"><ha-icon icon="mdi:tag-outline"></ha-icon></div>
           <div class="titles"><div class="name" title="${esc(name)}">${esc(name)}</div>
           <div class="unavail">Not available right now. Check that the tag is still set up under Settings, Devices and services.</div></div></div></ha-card>`;
         return;
@@ -402,7 +411,7 @@
       getEntitySuggestion: (hass, entityId) => {
         const ent = hass?.entities?.[entityId];
         if (!ent || ent.platform !== DOMAIN || !ent.device_id) return null;
-        return { config: { type: `custom:${TYPE}`, device: ent.device_id } };
+        return { config: { type: `custom:${TYPE}`, device: ent.device_id, find_tone: "1", layout: "full" } };
       },
     });
   }
