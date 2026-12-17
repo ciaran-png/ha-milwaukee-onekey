@@ -19,6 +19,8 @@ class OneKeyTagState:
     rssi: int | None = None
     calibrated_rssi_1m: int | None = None
     nearest_scanner: str | None = None
+    # Room (area) of the adapter or proxy that heard the tag last.
+    room: str | None = None
     battery_pct: int | None = None
     sensor_byte: int | None = None
     status_flags: int | None = None
@@ -39,6 +41,7 @@ class OneKeyTagState:
             "motion_count": self.motion_count,
             "calibrated_rssi_1m": self.calibrated_rssi_1m,
             "fw_version": self.fw_version,
+            "room": self.room,
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "last_motion": self.last_motion.isoformat() if self.last_motion else None,
         }
@@ -65,6 +68,8 @@ class OneKeyTagState:
         c1m = data.get("calibrated_rssi_1m")
         if isinstance(c1m, int) and -127 <= c1m <= 20:
             self.calibrated_rssi_1m = c1m
+        if isinstance(data.get("room"), str) and data["room"]:
+            self.room = data["room"]
         if isinstance(data.get("fw_version"), str) and data["fw_version"]:
             self.fw_version = data["fw_version"]
         for field_name in ("last_seen", "last_motion"):

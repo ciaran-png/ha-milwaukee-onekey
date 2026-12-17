@@ -48,6 +48,7 @@ SENSORS: tuple[OneKeySensorDescription, ...] = (
         translation_key="nearest_scanner",
         icon="mdi:access-point-network",
         value_fn=lambda s: s.nearest_scanner,
+        attrs_fn=lambda s: {"room": s.room} if s.room else {},
     ),
     OneKeySensorDescription(
         key="motion_count",

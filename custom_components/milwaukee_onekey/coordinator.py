@@ -21,6 +21,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -80,6 +81,59 @@ def _scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | Non
     return "Bluetooth Adapter"
 
 
+def _receiver_devices(registry: dr.DeviceRegistry, source: str) -> list[dr.DeviceEntry]:
+    """Return the registry devices that carry the receiver's address."""
+    found: list[dr.DeviceEntry] = []
+    for connection in (
+        (dr.CONNECTION_BLUETOOTH, source.upper()),
+        (dr.CONNECTION_NETWORK_MAC, source.lower()),
+    ):
+        if hasattr(registry, "async_get_devices"):  # Home Assistant 2026.12 and later.
+            matches = registry.async_get_devices(connections={connection})
+        else:
+            matches = [d for d in [registry.async_get_device(connections={connection})] if d]
+        found.extend(d for d in matches if d not in found)
+    return found
+
+
+def scanner_room_name(hass: HomeAssistant, source: str | None) -> str | None:
+    """Return the room (area) of the adapter or proxy that heard the tag.
+
+    A proxy shows up as an ESPHome device and a bluetooth device, and the
+    room can sit on either. Look at the devices with the receiver's address
+    first, then the device they hang off (via_device_id), then the other
+    devices of the same config entry. Every step is an indexed lookup, so
+    this is cheap enough to run on each advert, and a proxy moved to another
+    room shows at once.
+    """
+    if not source:
+        return None
+    registry = dr.async_get(hass)
+    devices = _receiver_devices(registry, source)
+    area_id = next((d.area_id for d in devices if d.area_id), None)
+    if area_id is None:
+        for device in devices:
+            via = getattr(device, "via_device_id", None)
+            parent = registry.async_get(via) if via else None
+            if parent is not None and parent.area_id:
+                area_id = parent.area_id
+                break
+    if area_id is None:
+        by_entry = getattr(getattr(registry, "devices", None), "get_devices_for_config_entry_id", None)
+        if by_entry is not None:
+            for device in devices:
+                for entry_id in getattr(device, "config_entries", ()) or ():
+                    area_id = next((d.area_id for d in by_entry(entry_id) if d.area_id), None)
+                    if area_id:
+                        break
+                if area_id:
+                    break
+    if area_id is None:
+        return None
+    area = ar.async_get(hass).async_get_area(area_id)
+    return area.name if area else None
+
+
 def _when(moment: dt.datetime) -> str:
     """Plain local time, with the date when it was not today."""
     local = dt_util.as_local(moment)
@@ -124,6 +178,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._unsub_adv: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._unsub_stop: CALLBACK_TYPE | None = None
+        self._unsub_registry: list[CALLBACK_TYPE] = []
         self._stopping: bool = False
         self._started_mono: float = time.monotonic()
         self._owner_key_rejected: bool = False
@@ -186,6 +241,11 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             self._async_refresh_cache_and_timeouts,
             timedelta(seconds=CACHE_REFRESH_INTERVAL_SECONDS),
         )
+        # A proxy moved to another room, or a room renamed: show it now.
+        self._unsub_registry = [
+            self.hass.bus.async_listen(event_type, self._async_registry_changed)
+            for event_type in (dr.EVENT_DEVICE_REGISTRY_UPDATED, ar.EVENT_AREA_REGISTRY_UPDATED)
+        ]
         self._unsub_stop = self.hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, self._async_on_hass_stop
         )
@@ -197,6 +257,14 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             self._ingest_service_info(svc_info, from_cache=True)
 
         self._sync_device_registry_versions()
+
+    @callback
+    def _async_registry_changed(self, _event: Event) -> None:
+        svc_info = bluetooth.async_last_service_info(
+            self.hass, self.address, connectable=False
+        )
+        if svc_info is not None and not self._stopping:
+            self._ingest_service_info(svc_info, from_cache=True)
 
     @callback
     def _async_on_hass_stop(self, _event: Event) -> None:
@@ -217,6 +285,9 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         if self._unsub_adv:
             self._unsub_adv()
             self._unsub_adv = None
+        for unsub in self._unsub_registry:
+            unsub()
+        self._unsub_registry = []
         if self._unsub_timer:
             self._unsub_timer()
             self._unsub_timer = None
@@ -275,6 +346,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             if adv_age < 8.0:
                 self._wake_event.set()
 
+        dirty_store = False
         in_range = adv_age <= float(self.presence_timeout_s)
         self.state.in_range = in_range
         if in_range:
@@ -282,6 +354,13 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             self.state.nearest_scanner = _scanner_friendly_name(
                 self.hass, service_info.source
             )
+            # Looked up on each advert, so a proxy moved to another room shows
+            # without a restart. Kept when the tag goes out of range, so the
+            # card can say where it was last heard.
+            room = scanner_room_name(self.hass, service_info.source)
+            if room != self.state.room:
+                self.state.room = room
+                dirty_store = True
         else:
             self.state.rssi = None
             self.state.nearest_scanner = None
@@ -289,7 +368,6 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         decoded = decode_onekey_advertisement(
             service_info.manufacturer_data, service_info.service_uuids
         )
-        dirty_store = False
         if decoded is not None:
             if decoded.is_activated is not None and decoded.is_activated != self.state.is_activated:
                 self.state.is_activated = decoded.is_activated
