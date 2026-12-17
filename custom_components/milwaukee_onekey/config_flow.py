@@ -293,9 +293,12 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             options, errors = _validate_settings(user_input)
             if not errors:
-                return self.async_update_reload_and_abort(
+                # The entry's update listener applies new options in place, so
+                # no reload here (a reload would also drop a Find it in progress).
+                self.hass.config_entries.async_update_entry(
                     entry, options={**entry.options, **options}
                 )
+                return self.async_abort(reason="reconfigure_successful")
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=_settings_schema(

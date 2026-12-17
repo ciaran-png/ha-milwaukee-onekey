@@ -257,7 +257,7 @@
         this._lastHtml = null;
         root.innerHTML = `<style>${STYLE}</style><ha-card style="--tag-accent: var(--error-color, #db4437)">
           <div class="head"><div class="icon"><ha-icon icon="mdi:tag-outline"></ha-icon></div>
-          <div class="titles"><div class="name">${esc(name)}</div>
+          <div class="titles"><div class="name" title="${esc(name)}">${esc(name)}</div>
           <div class="unavail">Not available right now. Check that the tag is still set up under Settings, Devices and services.</div></div></div></ha-card>`;
         return;
       }
@@ -285,7 +285,9 @@
         const heard = inRange.attributes?.last_heard || (okVal(lastSeenEnt) && lastSeenEnt.state);
         status = heard ? `Out of range. Last heard ${clock(hass, heard)}` : "Out of range";
       } else if (inRange?.state === "on") {
-        const a = ago(seenIso, now);
+        // last_heard moves at most every 30 seconds while in range, so allow for that.
+        const fresh = seenIso && now - new Date(seenIso).getTime() < 90000;
+        const a = fresh ? "just now" : ago(seenIso, now);
         const seen = a === "just now" ? "Heard just now" : a ? `Heard ${a}` : "Heard recently";
         status = proxy ? `${seen}, near ${esc(proxy)}` : seen;
         if (a && a !== "just now") status += ". Resting, checks in about once a minute";
@@ -334,7 +336,7 @@
           <div class="head">
             <div class="icon" aria-hidden="true"><ha-icon icon="${away ? "mdi:tag-off-outline" : "mdi:tag-outline"}"></ha-icon></div>
             <div class="titles">
-              <div class="name">${esc(name)}</div>
+              <div class="name" title="${esc(name)}">${esc(name)}</div>
               ${compact ? `<div class="status">${pct != null ? `${pct}% battery` : ""}<span class="long">${pct != null ? ". " : ""}${status}</span></div>` : ""}
             </div>
             ${compact ? findBtn : batChip}

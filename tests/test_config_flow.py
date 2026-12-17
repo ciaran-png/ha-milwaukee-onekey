@@ -165,7 +165,7 @@ async def test_options_keep_old_entries_working(hass) -> None:
     assert defaults["presence_timeout"] == 600
 
 
-async def test_reconfigure_updates_settings_not_identity(hass) -> None:
+async def test_reconfigure_updates_settings_not_identity(hass, caplog) -> None:
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": ""})
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
@@ -180,3 +180,4 @@ async def test_reconfigure_updates_settings_not_identity(hass) -> None:
     assert entry.options["presence_timeout"] == 900
     assert entry.unique_id == TAG_ADDRESS
     assert entry.data == {"address": TAG_ADDRESS, "tag_id_hex": "aabbcc"}
+    assert "update listener" not in caplog.text
