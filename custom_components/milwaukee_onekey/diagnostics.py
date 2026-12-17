@@ -40,7 +40,7 @@ async def async_get_config_entry_diagnostics(
             TO_REDACT,
         ),
         "presence_timeout_s": coordinator.presence_timeout_s,
-        "owner_key_set": coordinator._owner_key is not None,  # noqa: SLF001
+        "owner_key_set": coordinator._owner_key is not None,
         "ring_status": coordinator.ring_status,
         "state": async_redact_data(state, TO_REDACT),
     }
