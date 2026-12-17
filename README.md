@@ -50,7 +50,7 @@ Without the owner key there is no motion data, and the Motion, Last Motion and M
 With the owner key, Home Assistant reads the tag's own motion counter:
 - **Check for movement every** (default 30 minutes, 0 turns it off). Each check is one short connection, which uses a little of the sealed coin cell, so do not set it very low. **Sync Tag Status** also checks.
 - **Motion Events** is the tag's own number. **Last Motion** is the time of the check that noticed the number went up, not the moment the tag moved, which can be up to one interval earlier. **Motion** turns on for 2 minutes after such a check.
-- The first check after setup, a restart or a new key only records the number. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
+- The first check after setup, or after updating from 0.1.0, only records the number. After a restart the last number is kept, so movement while Home Assistant was off is noticed at the next check. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
 - Checks are skipped quietly when the tag is out of range, while Find it or Sync runs, and for longer after a failed check.
 
 ### Dashboard card

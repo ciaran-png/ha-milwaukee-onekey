@@ -35,9 +35,9 @@ Bytes:   01 00 | AA BB CC
 Once activated, the `01 00` manufacturer payload expands from 5 bytes to 14 bytes:
 
 ```text
-Offset:  00 01 | 02 03 04 | 05 | 06 | 07 08 09 10 11 12 | 13
-Idle:    01 00 | AA BB CC | 76 | 00 | FF FF FF FF FF FF | FF
-Active:  01 00 | AA BB CC | 76 | 00 | 80 00 00 00 00 00 | 64
+Offset:              00 01 | 02 03 04 | 05 | 06 | 07 08 09 10 11 12 | 13
+Older capture:       01 00 | AA BB CC | 76 | 00 | FF FF FF FF FF FF | FF
+12/17/2026, always:  01 00 | AA BB CC | 73 | 00 | 80 00 00 00 00 00 | 64
 ```
 
 Correction, Thu 12/17/2026: bytes `7..12` do **not** carry motion. On an activated tag they read `80 00 00 00 00 00`, and byte 6 reads `00`, while the tag lies still, during a 30 s shake and after it (section 2.4). Earlier versions of this document, and 0.1.0 of the integration, read `80 ..` as "moving"; that was wrong. Motion is in register `0xA056` (section 6).
@@ -52,7 +52,7 @@ Correction, Thu 12/17/2026: bytes `7..12` do **not** carry motion. On an activat
 | `5` | 1 B | `sensor_byte` | Live mirror of internal 1-byte sensor register `0xA048` (observed `0x76 = 118` at room temperature) |
 | `6` | 1 B | `status_flags` | `0x00` in nearly every frame. Seen as `0x40` twice, at 13:04:36 and 13:05:02 on 12/17/2026; meaning unknown |
 | `7..12` | 6 B | `unknown` | `80 00 00 00 00 00` on an activated tag whether still or shaken. Not motion. Meaning unknown (`FF ..` seen in older captures) |
-| `13` | 1 B | `battery_pct` | `0xFF` (`255`) while stationary/unlatched; `0x00..0x64` (`0..100%`) coin-cell battery percentage in active telemetry frames (observed `0x64 = 100%` on fresh cell) |
+| `13` | 1 B | `battery_pct` | `0x00..0x64` (`0..100%`) coin-cell battery percentage (`0x64 = 100%` on a fresh cell, still or moving on 12/17/2026). `0xFF` seen only in older captures, read as unknown |
 
 ### 2.3 Interleaved Rolling Proximity Frame (23 Bytes under `0x0165`)
 

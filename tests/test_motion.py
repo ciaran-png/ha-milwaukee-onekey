@@ -339,3 +339,28 @@ async def test_adding_and_clearing_the_key_adds_and_removes_motion(hass, fake_bt
     await hass.async_block_till_done()
     for platform, key in MOTION:
         assert _entity(hass, platform, key) is None
+
+
+async def test_restart_keeps_the_count_and_notices_movement(hass, fake_bt) -> None:
+    stored = {**POLLUTED, "motion_source": "counter", "motion_count": 106, "last_motion": None}
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY}, store=stored)
+    coord = entry.runtime_data
+    assert coord.state.motion_count == 106
+    coord._apply_counter_read(110)
+    assert coord.state.is_moving
+
+
+async def test_timer_tick_starts_a_due_check(hass, fake_bt) -> None:
+    from homeassistant.util import dt as dt_util
+
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    tag = FakeTag(counter=7, drop_every_second=False)
+    a, b = _connect(tag)
+    with a, b:
+        coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+        assert coord._check_task is None  # first check waits 2 minutes after start
+        coord._next_check_mono = 0
+        coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+        await coord._check_task
+    assert coord.state.motion_count == 7

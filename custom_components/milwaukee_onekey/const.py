@@ -14,7 +14,8 @@ MAX_PRESENCE_TIMEOUT = 3600
 CONF_MOTION_CHECK_MINUTES = "motion_check_minutes"
 DEFAULT_MOTION_CHECK_MINUTES = 30  # used only when an owner key is set; 0 turns checks off
 MAX_MOTION_CHECK_MINUTES = 1440
-# First check after setup, a restart or a new key: a baseline read, not a movement.
+# Wait before the first check after start or an options change. Only a read with
+# no stored count (new setup, update from 0.1.0) is a baseline, not a movement.
 FIRST_MOTION_CHECK_DELAY_SECONDS = 120.0
 # After a failed check wait interval x 2, x 4 ... up to this many times the interval.
 MOTION_CHECK_MAX_BACKOFF = 8
