@@ -30,6 +30,7 @@ ALLOWED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 ALLOWED_SYNTHETIC_MACS = {
     "00:00:00:00:00:00",
     "60:f0:aa:00:00:01",
+    "60:f0:aa:00:00:02",
 }
 
 ALLOWED_SYNTHETIC_HEX32 = {

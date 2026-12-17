@@ -20,8 +20,8 @@ except ImportError:  # CI runs the protocol tests without Home Assistant install
     bluetooth = None
 
 ROOT = Path(__file__).resolve().parent.parent
-TAG_ADDRESS = "AA:BB:CC:00:00:01"
-OTHER_ADDRESS = "AA:BB:CC:00:00:02"
+TAG_ADDRESS = "60:F0:AA:00:00:01"
+OTHER_ADDRESS = "60:F0:AA:00:00:02"
 # 0x0165 telemetry frame: 01 00, tag id aabbcc76, status bytes, battery 0x64.
 TELEMETRY = bytes.fromhex("0100aabbcc760080000000000064")
 
@@ -32,7 +32,7 @@ def make_info(
     rssi: int = -60,
     age: float = 0.0,
     connectable: bool = False,
-) -> "BluetoothServiceInfoBleak":
+) -> BluetoothServiceInfoBleak:
     return BluetoothServiceInfoBleak(
         name="",
         address=address,
