@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release (after 0.1.0)
+## 0.2.0, 2026-12-17
 
 ### Motion was wrong in 0.1.0
 
@@ -15,3 +15,15 @@ What changed:
 - **Sync Tag Status** with the owner key now retries the counter read and shows an error if it could not read it. Before, it could say it worked while the counter stayed at an old number.
 - Find it and Sync connect as soon as an adapter or proxy that can connect heard the tag in the last 2 minutes, instead of waiting for a changed advert.
 - The tag sends a signal about every 3 seconds whether it moves or not. Text that said a resting tag checks in every 60 to 90 seconds was wrong and is corrected.
+
+### Setup and a card
+
+- **Setup is one click and no typing.** The tag shows up on its own, or Home Assistant searches for it and tells you what to do if it hears nothing.
+- **A dashboard card comes with the integration.** It shows which room the tag is in, when it was heard, the battery, and a Find it button. Setup can put it on a dashboard for you.
+- **Rooms.** Nearest Scanner now has a `room` attribute: the area of the adapter or proxy that heard the tag. Give each proxy a room in Home Assistant and the card shows it.
+- **Find it status** is a new sensor: waiting, connecting, rang or failed, with a plain reason when it fails.
+- Existing tags keep working with the same entity ids.
+
+### What was checked
+
+On one real tag: motion count, sync, Find it and the room. Find it took about 34 seconds with a weak signal. The setup screens were tested with a pretend tag in a private Home Assistant.

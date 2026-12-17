@@ -141,6 +141,15 @@ def test_choices_keep_only_storage_dashboards_with_saved_views() -> None:
     assert cs.pick_default([("masonry-one", "Wall")]) == "masonry-one"
 
 
+def test_a_dashboard_hidden_from_the_sidebar_is_offered_only_as_a_last_resort() -> None:
+    hidden = FakeDashboard(SECTIONS, title="Old overview")
+    hidden.config["show_in_sidebar"] = False
+    wall = FakeDashboard(MASONRY, title="Wall")
+    choices = run(cs.async_dashboard_choices(hass_with({"lovelace": hidden, "wall": wall})))
+    assert choices == [("wall", "Wall")]
+    assert run(cs.async_dashboard_choices(hass_with({"lovelace": hidden}))) == [("lovelace", "Old overview")]
+
+
 def test_old_default_dashboard_is_offered_as_overview() -> None:
     choices = run(cs.async_dashboard_choices(hass_with({None: FakeDashboard(MASONRY)})))
     assert choices == [("lovelace", "Overview")]

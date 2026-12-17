@@ -225,8 +225,14 @@ def _dashboards(hass: Any) -> dict[str | None, Any]:
 
 
 async def async_dashboard_choices(hass: Any) -> list[tuple[str, str]]:
-    """Return (key, title) for each dashboard the card can safely be added to."""
-    choices: list[tuple[str, str]] = []
+    """Return (key, title) for each dashboard the card can safely be added to.
+
+    A dashboard hidden from the sidebar is offered only when nothing else
+    qualifies, so the card never lands where the user would not look.
+    """
+    shown: list[tuple[str, str]] = []
+    hidden: list[tuple[str, str]] = []
+    seen: set[str] = set()
     dashboards = _dashboards(hass)
     for url_path, dashboard in dashboards.items():
         if url_path is None and DEFAULT_DASHBOARD in dashboards:
@@ -235,9 +241,12 @@ async def async_dashboard_choices(hass: Any) -> list[tuple[str, str]]:
         if config is None or target_view(config) is None:
             continue
         key, title = _key_and_title(url_path, dashboard)
-        if key not in (k for k, _t in choices):
-            choices.append((key, title))
-    return choices
+        if key in seen:
+            continue
+        seen.add(key)
+        info = getattr(dashboard, "config", None) or {}
+        (hidden if info.get("show_in_sidebar") is False else shown).append((key, title))
+    return shown or hidden
 
 
 def _find_dashboard(hass: Any, key: str) -> Any:

@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img alt="The ONE-KEY tag card on a dashboard in a test Home Assistant" src="docs/images/card-on-dashboard.png" width="860"><br>
+  <img alt="The ONE-KEY tag card: Drill case, Garage, heard just now, battery 87 percent, Find it" src="docs/images/card.png" width="520"><br>
   <sub>From a private test Home Assistant with a pretend tag. Every name is a placeholder.</sub>
 </p>
 
