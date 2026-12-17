@@ -75,6 +75,16 @@ class MilwaukeeOneKeyBinarySensor(MilwaukeeOneKeyEntity, BinarySensorEntity):
         super().__init__(coordinator, desc.key)
         self.entity_description = desc
 
+    _unrecorded_attributes = frozenset({"last_heard"})
+
     @property
     def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self.coordinator.state)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """When the tag was last heard, for the card. Kept out of history."""
+        if self.entity_description.key != "in_range":
+            return None
+        seen = self.coordinator.state.last_seen
+        return {"last_heard": seen.isoformat()} if seen else None

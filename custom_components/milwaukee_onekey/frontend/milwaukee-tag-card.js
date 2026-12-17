@@ -119,7 +119,11 @@
     .note.bad { color: var(--primary-text-color); background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, transparent); }
     .stale .vals { opacity: 0.6; }
     .unavail { font-size: var(--ha-font-size-m, 14px); color: var(--secondary-text-color); }
-    @container (max-width: 300px) {
+    .status.full { margin-top: -4px; }
+    .compact .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @container (max-width: 260px) {
+      .compact .icon { display: none; }
+      .compact .status .long { display: none; }
       .find .label { display: none; }
       .find { padding: 0 12px; }
     }
@@ -205,8 +209,8 @@
 
     getGridOptions() {
       return this._config?.layout === "compact"
-        ? { columns: 6, rows: 1, min_columns: 3, min_rows: 1 }
-        : { columns: 6, rows: 2, min_columns: 4, min_rows: 2 };
+        ? { columns: 6, min_columns: 6 }
+        : { columns: 12, min_columns: 6 };
     }
 
     _state(id) {
@@ -224,7 +228,7 @@
       this._msg = null;
       this._render();
       try {
-        await this._hass.callService("button", "press", { entity_id: entityId });
+        await this._hass.callService("button", "press", {}, { entity_id: entityId }, false);
         this._msg = { ok: true, text: "The tag rang." };
       } catch (err) {
         this._msg = { ok: false, text: err?.message || "Could not reach the tag. Try again." };
@@ -272,12 +276,14 @@
       // last_seen is off by default for most users, so fall back to when range or the proxy last changed.
       const seenIso =
         (okVal(lastSeenEnt) && lastSeenEnt.state) ||
+        inRange?.attributes?.last_heard ||
         (inRange?.state === "on" ? (nearest?.last_updated || inRange?.last_changed) : inRange?.last_changed);
       const proxy = okVal(nearest) ? nearest.state : null;
 
       let status;
       if (away) {
-        status = `Out of range since ${clock(hass, inRange.last_changed)}`;
+        const heard = inRange.attributes?.last_heard || (okVal(lastSeenEnt) && lastSeenEnt.state);
+        status = heard ? `Out of range. Last heard ${clock(hass, heard)}` : "Out of range";
       } else if (inRange?.state === "on") {
         const a = ago(seenIso, now);
         const seen = a === "just now" ? "Heard just now" : a ? `Heard ${a}` : "Heard recently";
@@ -301,6 +307,7 @@
           ? `Last moved ${ago(lastMotion.state, now) === "just now" ? "just now" : clock(hass, lastMotion.state) + (now - new Date(lastMotion.state) > 86400000 ? `, ${ago(lastMotion.state, now)}` : "")}`
           : "No motion seen yet";
 
+      const compactMode = cfg.layout === "compact";
       const rs = ring?.state;
       const waiting = this._busy || rs === "waiting" || rs === "connecting";
       let findLabel = "Find it";
@@ -310,7 +317,9 @@
         findNote =
           rs === "connecting"
             ? "Ringing the tag now."
-            : "Waiting for the tag to check in. A resting tag can take up to a minute and a half. Shaking it wakes it at once.";
+            : compactMode
+              ? "Waiting for the tag to check in."
+              : "Waiting for the tag to check in. A resting tag can take up to a minute and a half. Shaking it wakes it at once.";
       }
       const msg = !waiting && this._msg ? this._msg : null;
 
@@ -321,16 +330,16 @@
         : "";
 
       const html = `<style>${STYLE}</style>
-        <ha-card class="${away ? "away" : ""}" style="--tag-accent: var(--error-color, #db4437)">
+        <ha-card class="${away ? "away" : ""} ${compact ? "compact" : ""}" style="--tag-accent: var(--error-color, #db4437)">
           <div class="head">
             <div class="icon" aria-hidden="true"><ha-icon icon="${away ? "mdi:tag-off-outline" : "mdi:tag-outline"}"></ha-icon></div>
             <div class="titles">
               <div class="name">${esc(name)}</div>
-              <div class="status">${status}</div>
+              ${compact ? `<div class="status">${pct != null ? `${pct}% battery` : ""}<span class="long">${pct != null ? ". " : ""}${status}</span></div>` : ""}
             </div>
-            ${batChip}
-            ${compact ? findBtn : ""}
+            ${compact ? findBtn : batChip}
           </div>
+          ${compact ? "" : `<div class="status full">${status}</div>`}
           ${
             compact
               ? ""

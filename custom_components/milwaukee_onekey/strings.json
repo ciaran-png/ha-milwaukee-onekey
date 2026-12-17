@@ -24,7 +24,7 @@
           "owner_key": "Owner key (optional)"
         },
         "data_description": {
-          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Keep this above 180 seconds.",
+          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Use 180 seconds or more.",
           "owner_key": "Most people never need this. It turns on the tag's own motion counter. Leave it empty if you are not sure."
         }
       }
@@ -57,7 +57,7 @@
           "owner_key": "Owner key (optional)"
         },
         "data_description": {
-          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Keep this above 180 seconds.",
+          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Use 180 seconds or more.",
           "owner_key": "Most people never need this. It turns on the tag's own motion counter. Leave it empty if you are not sure."
         }
       }
