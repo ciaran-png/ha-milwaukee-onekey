@@ -16,7 +16,7 @@ try:
     from bleak.backends.device import BLEDevice
     from homeassistant.components import bluetooth
     from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
-except ImportError:  # CI runs the protocol tests without Home Assistant installed
+except ImportError:  # the protocol tests also run without Home Assistant
     bluetooth = None
 
 ROOT = Path(__file__).resolve().parent.parent
