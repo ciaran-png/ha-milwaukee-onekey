@@ -12,7 +12,8 @@
 </p>
 
 <p align="center">
-  <img alt="Milwaukee ONE-KEY Tag live in Home Assistant" src="docs/images/home-assistant-live.png" width="860">
+  <img alt="The ONE-KEY tag card on a dashboard in a test Home Assistant" src="docs/images/card-on-dashboard.png" width="860"><br>
+  <sub>From a private test Home Assistant with a pretend tag. Every name is a placeholder.</sub>
 </p>
 
 ## Highlights
@@ -32,7 +33,8 @@
 
 1. Install with HACS: open **HACS**, choose **Custom repositories**, add `https://github.com/ciaran-png/ha-milwaukee-onekey` as an **Integration**, download it, then restart Home Assistant. (Or copy `custom_components/milwaukee_onekey` into `/config/custom_components/` and restart.)
 2. Bring the tag near a Bluetooth adapter or proxy. Home Assistant shows it under **Settings > Devices and services > Discovered**.
-3. Choose **Add**, then **Submit**. That is all. Rename the tag or pick an area on the last screen if you like.
+3. Choose **Add**, then **Submit**.
+4. Home Assistant offers to put the tag's card on a dashboard. Pick one, or **Not now**. Only dashboards you have edited yourself are offered, so a dashboard Home Assistant builds for you is never changed. The card goes at the end. If that dashboard still has a card for a tag that is no longer set up (for example one you removed to add a new tag), that card is pointed at the new tag instead, in the same place and with the same settings. The done screen says which dashboard. Rename the tag or pick an area on the last screen if you like.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-milwaukee-onekey&category=integration)
 
@@ -55,7 +57,9 @@ With the owner key, Home Assistant reads the tag's own motion counter:
 
 ### Dashboard card
 
-The integration ships its own card, so there is nothing else to install. Open a dashboard, choose **Edit**, then **Add card**. Choose **By card**, search for **ONE-KEY**, and pick **ONE-KEY tag**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
+The integration ships its own card, so there is nothing else to install. When a tag is set up, it adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag and added again as soon as Home Assistant finds a tag). If your resources are set in YAML, it loads the card another way instead.
+
+If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard and choose **Edit**, then **Add card**. It opens on **By entity**: pick any of the tag's sensors, then scroll the cards on the right past **Suggestions** to **ONE-KEY tag** under **Community**, and choose it. Or choose **By card** and search for **ONE-KEY**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
 
 ```yaml
 type: custom:milwaukee-tag-card
@@ -64,11 +68,11 @@ find_tone: "1"      # 1, 2 or 3
 layout: full        # or compact
 ```
 
-"Configuration error" where the card should be means the page was open before the install; refresh it, or in the phone app close the app fully and open it again.
+**When to refresh.** A browser tab reads the card list once, the first time it shows a dashboard. If the tab showed a dashboard (or was opened at the main address, which starts on one) before the tag was set up, refresh it once. A tab that stayed in Settings until setup finished needs no refresh. With resources set in YAML, a tab opened before Home Assistant first found the tag needs one refresh. "Configuration error" where the card should be means that tab needs the refresh; in the phone app, close the app fully and open it again.
 
 Give each Bluetooth proxy and adapter a room under Settings, Devices and services, so the card can say which room the tag is in.
 
-The card loads on every dashboard, including YAML dashboards, with no resource entry. It does not load on Google Cast displays. Card suggestions when you pick one of the tag's entities need Home Assistant 2026.6 or newer.
+The card works on every dashboard, including YAML dashboards. Google Cast displays load dashboard resources, so the card should show there in the default setup; this has not been tried. With resources set in YAML, Cast does not get the card. Card suggestions when you pick one of the tag's entities need Home Assistant 2026.6 or newer.
 
 ---
 
