@@ -80,6 +80,15 @@ def _scanner_friendly_name(hass: HomeAssistant, source: str | None) -> str | Non
     return "Bluetooth Adapter"
 
 
+def _when(moment: dt.datetime) -> str:
+    """Plain local time, with the date when it was not today."""
+    local = dt_util.as_local(moment)
+    clock = local.strftime("%-I:%M %p")
+    if local.date() == dt_util.now().date():
+        return clock
+    return f"{local.strftime('%b')} {local.day}, {clock}"
+
+
 class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
     """Passive BLE tracker + wake-aware connect-act-disconnect GATT controller."""
 
@@ -117,6 +126,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._unsub_stop: CALLBACK_TYPE | None = None
         self._stopping: bool = False
         self._started_mono: float = time.monotonic()
+        self._owner_key_rejected: bool = False
         # Find it progress for the card and the ring status sensor (memory only).
         self.ring_status: str = "idle"
         self.ring_status_changed: dt.datetime | None = None
@@ -358,7 +368,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         ):
             raise self._error(
                 "tag_away",
-                last_seen=dt_util.as_local(self.state.last_seen).strftime("%-I:%M %p"),
+                last_seen=_when(self.state.last_seen),
             )
 
         baseline_svc = bluetooth.async_last_service_info(
@@ -556,6 +566,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         if self._owner_key is not None:
             s_open = _next_seq()
             r_open = await _xfer(build_session_auth_command(s_open, self._owner_key), s_open, timeout=1.0)
+            self._owner_key_rejected = bool(r_open) and decode_reply(r_open).reply_type != RESP_ACK
             if r_open and decode_reply(r_open).reply_type == RESP_ACK:
                 now_epoch = int(time.time())
                 if now_epoch > 1_700_000_000:
@@ -588,4 +599,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
 
     async def async_sync_telemetry(self) -> None:
         """Query tag firmware/status (and sync RTC + hardware counter if owner_key is set)."""
+        self._owner_key_rejected = False
         await self._run_short_gatt_session(tone=None)
+        if self._owner_key_rejected:
+            # The rest of the sync worked; only the owner key part was refused.
+            raise self._error("owner_key_rejected")

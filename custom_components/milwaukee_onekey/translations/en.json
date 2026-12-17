@@ -38,7 +38,7 @@
     "abort": {
       "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
       "already_in_progress": "This tag is already being set up in another window.",
-      "no_devices_found": "No new ONE-KEY tags heard. Shake the tag, keep it near a Bluetooth adapter or proxy, then try again.",
+      "no_devices_found": "No new ONE-KEY tags heard. Tags you already added are not listed. Shake the tag, keep it near a Bluetooth adapter or proxy, then try again.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
       "not_supported": "This Bluetooth device is not a Milwaukee ONE-KEY tracking tag.",
       "reconfigure_successful": "Settings saved."
@@ -150,6 +150,9 @@
     },
     "speaker_busy": {
       "message": "{name} is already playing a sound. Try again when it stops."
+    },
+    "owner_key_rejected": {
+      "message": "{name} did not accept the owner key, so its motion counter was not read. Open Configure for this tag and check the key, or clear it."
     }
   }
 }

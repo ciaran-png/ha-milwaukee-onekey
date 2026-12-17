@@ -46,6 +46,23 @@
     }
   };
 
+  // Clock time, with the date when it was not today.
+  const when = (hass, iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (d.toDateString() === new Date().toDateString()) return clock(hass, iso);
+    try {
+      return d.toLocaleString(hass?.locale?.language || undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    } catch (_e) {
+      return clock(hass, iso);
+    }
+  };
+
   const esc = (v) =>
     String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -283,7 +300,7 @@
       let status;
       if (away) {
         const heard = inRange.attributes?.last_heard || (okVal(lastSeenEnt) && lastSeenEnt.state);
-        status = heard ? `Out of range. Last heard ${clock(hass, heard)}` : "Out of range";
+        status = heard ? `Out of range. Last heard ${when(hass, heard)}` : "Out of range";
       } else if (inRange?.state === "on") {
         // last_heard moves at most every 30 seconds while in range, so allow for that.
         const fresh = seenIso && now - new Date(seenIso).getTime() < 90000;
@@ -291,6 +308,8 @@
         const seen = a === "just now" ? "Heard just now" : a ? `Heard ${a}` : "Heard recently";
         status = proxy ? `${seen}, near ${esc(proxy)}` : seen;
         if (a && a !== "just now") status += ". Resting, checks in about once a minute";
+      } else if (inRange?.state === "unavailable") {
+        status = "Not available right now. Check the tag under Settings, Devices and services";
       } else {
         status = "Waiting to hear from the tag";
       }
@@ -326,6 +345,10 @@
       const msg = !waiting && this._msg ? this._msg : null;
 
       const compact = cfg.layout === "compact";
+      // On a narrow compact card only the first part shows, so lead with being away.
+      const compactStatus = away
+        ? `Out of range<span class="long">${status.slice("Out of range".length)}${pct != null ? `. ${pct}% battery` : ""}</span>`
+        : `${pct != null ? `${pct}% battery` : ""}<span class="long">${pct != null ? ". " : ""}${status}</span>`;
       const findBtn = toneId
         ? `<button class="find" data-find="${esc(toneId)}" ${waiting ? 'disabled aria-busy="true"' : ""} aria-label="${waiting ? esc(findNote) : "Find it. Makes the tag ring."}">
             <ha-icon icon="${waiting ? "mdi:bell-ring" : "mdi:bell-ring-outline"}"></ha-icon><span class="label">${findLabel}</span></button>`
@@ -337,7 +360,7 @@
             <div class="icon" aria-hidden="true"><ha-icon icon="${away ? "mdi:tag-off-outline" : "mdi:tag-outline"}"></ha-icon></div>
             <div class="titles">
               <div class="name" title="${esc(name)}">${esc(name)}</div>
-              ${compact ? `<div class="status">${pct != null ? `${pct}% battery` : ""}<span class="long">${pct != null ? ". " : ""}${status}</span></div>` : ""}
+              ${compact ? `<div class="status">${compactStatus}</div>` : ""}
             </div>
             ${compact ? findBtn : batChip}
           </div>

@@ -177,3 +177,42 @@ async def test_last_heard_moves_every_30_seconds_while_in_range(hass, fake_bt) -
     state = hass.states.get(in_range_id)
     assert state.state == "off"
     assert state.attributes["last_heard"] == (base + dt.timedelta(seconds=70)).isoformat()
+
+
+async def test_sync_says_when_the_owner_key_is_refused(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt)
+    coord = entry.runtime_data
+
+    async def _session(*, tone):
+        coord._owner_key_rejected = True
+
+    with (
+        patch.object(coord, "_run_short_gatt_session", _session),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await coord.async_sync_telemetry()
+    assert err.value.translation_key == "owner_key_rejected"
+
+    async def _ok(*, tone):
+        return None
+
+    with patch.object(coord, "_run_short_gatt_session", _ok):
+        await coord.async_sync_telemetry()
+
+
+async def test_away_error_names_the_day_when_not_today(hass, fake_bt) -> None:
+    import datetime as dt
+
+    from homeassistant.util import dt as dt_util
+
+    entry = await _setup(hass, fake_bt)
+    coord = entry.runtime_data
+    coord.state.in_range = False
+    coord.state.last_seen = dt_util.utcnow() - dt.timedelta(days=3)
+    coord._started_mono -= 10_000
+    with pytest.raises(HomeAssistantError) as err:
+        await coord.async_ring_tag(1)
+    expected = dt_util.as_local(coord.state.last_seen)
+    assert err.value.translation_placeholders["last_seen"].startswith(
+        f"{expected.strftime('%b')} {expected.day}, "
+    )
