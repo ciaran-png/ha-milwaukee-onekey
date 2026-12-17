@@ -27,5 +27,5 @@ class MilwaukeeOneKeyEntity(CoordinatorEntity[MilwaukeeOneKeyCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Entities remain available from Store persistence across 60-90 s beacons."""
+        """Entities stay available from Store data while adverts go unheard."""
         return True

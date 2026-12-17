@@ -31,10 +31,13 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_MOTION_CHECK_MINUTES,
     CONF_OWNER_KEY,
     CONF_PRESENCE_TIMEOUT,
+    DEFAULT_MOTION_CHECK_MINUTES,
     DEFAULT_PRESENCE_TIMEOUT,
     DOMAIN,
+    MAX_MOTION_CHECK_MINUTES,
     MAX_PRESENCE_TIMEOUT,
     MIN_PRESENCE_TIMEOUT,
 )
@@ -81,7 +84,7 @@ def _heard_ago(info: BluetoothServiceInfoBleak) -> str:
     return f"heard {minutes} minute{'s' if minutes != 1 else ''} ago"
 
 
-def _settings_schema(timeout: int, owner_key: str) -> vol.Schema:
+def _settings_schema(timeout: int, owner_key: str, check_minutes: int) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_PRESENCE_TIMEOUT, default=timeout): NumberSelector(
@@ -96,6 +99,15 @@ def _settings_schema(timeout: int, owner_key: str) -> vol.Schema:
             vol.Optional(
                 CONF_OWNER_KEY, description={"suggested_value": owner_key}
             ): TextSelector(),
+            vol.Required(CONF_MOTION_CHECK_MINUTES, default=check_minutes): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=MAX_MOTION_CHECK_MINUTES,
+                    step=1,
+                    unit_of_measurement="minutes",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
         }
     )
 
@@ -110,7 +122,22 @@ def _validate_settings(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict
             errors[CONF_OWNER_KEY] = "invalid_owner_key"
     timeout = int(user_input.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT))
     timeout = max(MIN_PRESENCE_TIMEOUT, min(MAX_PRESENCE_TIMEOUT, timeout))
-    return {CONF_PRESENCE_TIMEOUT: timeout, CONF_OWNER_KEY: raw_key}, errors
+    minutes = int(user_input.get(CONF_MOTION_CHECK_MINUTES, DEFAULT_MOTION_CHECK_MINUTES))
+    minutes = max(0, min(MAX_MOTION_CHECK_MINUTES, minutes))
+    return {
+        CONF_PRESENCE_TIMEOUT: timeout,
+        CONF_OWNER_KEY: raw_key,
+        CONF_MOTION_CHECK_MINUTES: minutes,
+    }, errors
+
+
+def _current_settings(entry: ConfigEntry) -> tuple[int, str, int]:
+    minutes = entry.options.get(CONF_MOTION_CHECK_MINUTES)
+    return (
+        int(entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)),
+        str(entry.options.get(CONF_OWNER_KEY, "")),
+        DEFAULT_MOTION_CHECK_MINUTES if minutes is None else int(minutes),
+    )
 
 
 class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -258,7 +285,11 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_searching(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Listen for up to 90 seconds, since a resting tag checks in about once a minute."""
+        """Listen for up to 90 seconds.
+
+        The tag beacons every 3 s, but adapters and proxies miss most packets,
+        so a tag can go unheard for a minute while it sits nearby.
+        """
         if self._search_task is None:
             self._search_task = self.hass.async_create_task(
                 self._async_wait_for_tag(), eager_start=False
@@ -301,10 +332,7 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="reconfigure_successful")
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_settings_schema(
-                int(entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)),
-                str(entry.options.get(CONF_OWNER_KEY, "")),
-            ),
+            data_schema=_settings_schema(*_current_settings(entry)),
             errors=errors,
             description_placeholders={"name": entry.title},
         )
@@ -324,10 +352,7 @@ class MilwaukeeOneKeyOptionsFlow(OptionsFlow):
         entry = self.config_entry
         return self.async_show_form(
             step_id="init",
-            data_schema=_settings_schema(
-                int(entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)),
-                str(entry.options.get(CONF_OWNER_KEY, "")),
-            ),
+            data_schema=_settings_schema(*_current_settings(entry)),
             errors=errors,
             description_placeholders={"name": entry.title},
         )

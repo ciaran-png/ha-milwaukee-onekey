@@ -5,6 +5,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
@@ -13,6 +14,14 @@ from .coordinator import MilwaukeeOneKeyCoordinator
 from .frontend import async_register_card
 
 type MilwaukeeOneKeyConfigEntry = ConfigEntry[MilwaukeeOneKeyCoordinator]
+
+# Entities that read the tag's motion counter. They need the owner key.
+# (platform, unique id suffix); the unique ids are the same as in 0.1.0.
+OWNER_KEY_ENTITIES: tuple[tuple[str, str], ...] = (
+    ("binary_sensor", "moving"),
+    ("sensor", "motion_count"),
+    ("sensor", "last_motion"),
+)
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -35,6 +44,8 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Milwaukee ONE-KEY from a config entry."""
     coordinator = MilwaukeeOneKeyCoordinator(hass, entry)
+    if not coordinator.has_owner_key:
+        _remove_owner_key_entities(hass, coordinator.address)
     await coordinator.async_start()
     entry.runtime_data = coordinator
     try:
@@ -46,11 +57,31 @@ async def async_setup_entry(
     return True
 
 
+def _remove_owner_key_entities(hass: HomeAssistant, address: str) -> None:
+    """Without the owner key there is no motion data, so drop those entities.
+
+    0.1.0 made them for everyone from adverts that never carried motion.
+    """
+    registry = er.async_get(hass)
+    for platform, key in OWNER_KEY_ENTITIES:
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{address}_{key}")
+        if entity_id is not None:
+            registry.async_remove(entity_id)
+
+
 async def _async_update_listener(
     hass: HomeAssistant, entry: MilwaukeeOneKeyConfigEntry
 ) -> None:
-    """Apply options in place without duplicating the coordinator's GATT lock."""
-    entry.runtime_data.apply_options()
+    """Apply options in place without duplicating the coordinator's GATT lock.
+
+    Adding or clearing the owner key changes which entities exist, so only
+    then the entry reloads.
+    """
+    coordinator = entry.runtime_data
+    had_key = coordinator.has_owner_key
+    coordinator.apply_options()
+    if coordinator.has_owner_key != had_key:
+        hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def async_unload_entry(

@@ -41,13 +41,26 @@ async def _setup(hass, fake_bt, options=None):
     return entry
 
 
+KEY = "0011223344556677"
+MOTION_KEYS = {"moving", "motion_count", "last_motion"}
+
+
 async def test_setup_keeps_every_old_unique_id(hass, fake_bt) -> None:
-    entry = await _setup(hass, fake_bt)
+    """With the owner key every 0.1.0 unique id is still there."""
+    entry = await _setup(hass, fake_bt, {"presence_timeout": 600, "owner_key": KEY})
     reg = er.async_get(hass)
     ents = er.async_entries_for_config_entry(reg, entry.entry_id)
     keys = {e.unique_id.removeprefix(f"{TAG_ADDRESS}_") for e in ents}
     assert V010_KEYS <= keys
     assert keys - V010_KEYS == {"ring_status"}
+
+
+async def test_no_key_has_no_motion_entities(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt)
+    reg = er.async_get(hass)
+    ents = er.async_entries_for_config_entry(reg, entry.entry_id)
+    keys = {e.unique_id.removeprefix(f"{TAG_ADDRESS}_") for e in ents}
+    assert keys == (V010_KEYS - MOTION_KEYS) | {"ring_status"}
     battery = next(e for e in ents if e.unique_id.endswith("_battery"))
     assert battery.translation_key == "battery"
     assert hass.states.get(battery.entity_id).state == "100"

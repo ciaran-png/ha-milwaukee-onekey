@@ -4,7 +4,7 @@
     "step": {
       "bluetooth_confirm": {
         "title": "Add {name}?",
-        "description": "Home Assistant can hear this tag. You get battery, motion, where it was last heard, and Find it to make it ring. Nothing is needed from the Milwaukee app."
+        "description": "Home Assistant can hear this tag. You get battery, where it was last heard, and Find it to make it ring. Nothing is needed from the Milwaukee app. To also see when the tag moved, add its owner key later under Configure."
       },
       "pick": {
         "title": "Choose a tag",
@@ -13,7 +13,7 @@
           "address": "Tag"
         },
         "data_description": {
-          "address": "Shake a tag to see which one it is. The one you shook moves to the top the next time you open this."
+          "address": "To tell tags apart, hold one close to a Bluetooth adapter or proxy. The closest tag is listed first."
         }
       },
       "reconfigure": {
@@ -21,16 +21,18 @@
         "description": "Most people never need to change these.",
         "data": {
           "presence_timeout": "Count as away after",
-          "owner_key": "Owner key (optional)"
+          "owner_key": "Owner key (optional)",
+          "motion_check_minutes": "Check for movement every"
         },
         "data_description": {
-          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Use 180 seconds or more.",
-          "owner_key": "Most people never need this. It turns on the tag's own motion counter. Leave it empty if you are not sure."
+          "presence_timeout": "The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them. Use 180 seconds or more.",
+          "owner_key": "Most people never need this. With it, Home Assistant reads the tag's own motion counter and shows when the tag moved. Without it there is no motion. Leave it empty if you are not sure.",
+          "motion_check_minutes": "Only used with the owner key. Each check is a short connection to the tag, which uses a little of its sealed battery. 0 turns checks off. Sync Tag Status also checks."
         }
       }
     },
     "progress": {
-      "searching": "Listening for new tags for up to {seconds} seconds. Tags you already added are not listed. A resting tag checks in about once a minute. Shake it to wake it."
+      "searching": "Listening for new tags for up to {seconds} seconds. Tags you already added are not listed. Adapters and proxies miss many of a tag's signals, so this can take a minute."
     },
     "create_entry": {
       "ready": "{name} is added. To add its card, refresh the page first, then open a dashboard, choose Edit, then Add card. Choose By card and search for ONE-KEY."
@@ -38,7 +40,7 @@
     "abort": {
       "already_configured": "This tag is already set up. Find it under Settings, Devices and services.",
       "already_in_progress": "This tag is already being set up in another window.",
-      "no_devices_found": "No new ONE-KEY tags heard. Tags you already added are not listed. Shake the tag, keep it near a Bluetooth adapter or proxy, then try again.",
+      "no_devices_found": "No new ONE-KEY tags heard. Tags you already added are not listed. Bring the tag close to a Bluetooth adapter or proxy, then try again.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
       "not_supported": "This Bluetooth device is not a Milwaukee ONE-KEY tracking tag.",
       "reconfigure_successful": "Settings saved."
@@ -54,11 +56,13 @@
         "description": "Most people never need to change these.",
         "data": {
           "presence_timeout": "Count as away after",
-          "owner_key": "Owner key (optional)"
+          "owner_key": "Owner key (optional)",
+          "motion_check_minutes": "Check for movement every"
         },
         "data_description": {
-          "presence_timeout": "Resting tags check in every 60 to 90 seconds. Use 180 seconds or more.",
-          "owner_key": "Most people never need this. It turns on the tag's own motion counter. Leave it empty if you are not sure."
+          "presence_timeout": "The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them. Use 180 seconds or more.",
+          "owner_key": "Most people never need this. With it, Home Assistant reads the tag's own motion counter and shows when the tag moved. Without it there is no motion. Leave it empty if you are not sure.",
+          "motion_check_minutes": "Only used with the owner key. Each check is a short connection to the tag, which uses a little of its sealed battery. 0 turns checks off. Sync Tag Status also checks."
         }
       }
     },
@@ -118,7 +122,7 @@
         "name": "Find it status",
         "state": {
           "idle": "Ready",
-          "waiting": "Waiting for the tag to check in",
+          "waiting": "Waiting to hear the tag",
           "connecting": "Ringing",
           "rang": "Rang",
           "failed": "Could not ring"
@@ -137,7 +141,7 @@
       "message": "{name} has not been heard since {last_seen}. It is out of range or its battery is flat. Bring it near a Bluetooth adapter or proxy, then try again."
     },
     "tag_asleep": {
-      "message": "{name} did not check in within {seconds} seconds. It may be resting or too far away. Shake it to wake it, then try again."
+      "message": "No Bluetooth adapter or proxy that can connect heard {name} in the last {seconds} seconds. Bring it closer to one, then try again."
     },
     "busy": {
       "message": "{name} is already being asked to ring. Wait for that to finish."
@@ -153,6 +157,9 @@
     },
     "owner_key_rejected": {
       "message": "{name} did not accept the owner key, so its motion counter was not read. Open Configure for this tag and check the key, or clear it."
+    },
+    "motion_not_read": {
+      "message": "{name} answered, but its motion counter could not be read, so nothing was updated. Try again in a minute."
     }
   }
 }

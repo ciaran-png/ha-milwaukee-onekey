@@ -24,7 +24,10 @@ class OneKeyTagState:
     battery_pct: int | None = None
     sensor_byte: int | None = None
     status_flags: int | None = None
-    motion_count: int = 0
+    # The tag's own motion counter (register 0xA056), as last read. None until
+    # the first read with the owner key, which is a baseline.
+    motion_count: int | None = None
+    last_motion_check: dt.datetime | None = None
     fw_version: str | None = None
     last_seen: dt.datetime | None = None
     last_motion: dt.datetime | None = None
@@ -38,12 +41,16 @@ class OneKeyTagState:
             "battery_pct": self.battery_pct,
             "sensor_byte": self.sensor_byte,
             "status_flags": self.status_flags,
+            "motion_source": "counter",
             "motion_count": self.motion_count,
             "calibrated_rssi_1m": self.calibrated_rssi_1m,
             "fw_version": self.fw_version,
             "room": self.room,
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "last_motion": self.last_motion.isoformat() if self.last_motion else None,
+            "last_motion_check": (
+                self.last_motion_check.isoformat() if self.last_motion_check else None
+            ),
         }
 
     def restore_from_store(self, data: dict[str, Any] | None) -> None:
@@ -62,8 +69,11 @@ class OneKeyTagState:
         sf = data.get("status_flags")
         if isinstance(sf, int) and 0 <= sf <= 255:
             self.status_flags = sf
+        # 0.1.0 counted motion from adverts, which never carried it. Its count
+        # and time are wrong, so only keep motion data read from the counter.
+        from_counter = data.get("motion_source") == "counter"
         mc = data.get("motion_count")
-        if isinstance(mc, int) and mc >= 0:
+        if from_counter and isinstance(mc, int) and 0 <= mc <= 0xFFFF:
             self.motion_count = mc
         c1m = data.get("calibrated_rssi_1m")
         if isinstance(c1m, int) and -127 <= c1m <= 20:
@@ -72,7 +82,8 @@ class OneKeyTagState:
             self.room = data["room"]
         if isinstance(data.get("fw_version"), str) and data["fw_version"]:
             self.fw_version = data["fw_version"]
-        for field_name in ("last_seen", "last_motion"):
+        fields = ("last_seen", "last_motion", "last_motion_check") if from_counter else ("last_seen",)
+        for field_name in fields:
             raw_iso = data.get(field_name)
             if isinstance(raw_iso, str) and raw_iso:
                 try:

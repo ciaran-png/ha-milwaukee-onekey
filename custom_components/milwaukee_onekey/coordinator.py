@@ -30,15 +30,25 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CACHE_REFRESH_INTERVAL_SECONDS,
+    CHECK_CONNECT_MAX_ATTEMPTS,
+    CONF_MOTION_CHECK_MINUTES,
     CONF_OWNER_KEY,
     CONF_PRESENCE_TIMEOUT,
     CONNECT_MAX_ATTEMPTS,
+    CONNECT_TIMEOUT_SECONDS,
+    CONNECTABLE_RECENT_SECONDS,
     DEFAULT_MODEL,
+    DEFAULT_MOTION_CHECK_MINUTES,
     DEFAULT_PRESENCE_TIMEOUT,
     DOMAIN,
+    FIRST_MOTION_CHECK_DELAY_SECONDS,
     GATT_COOLDOWN_SECONDS,
     GATT_SESSION_TIMEOUT_SECONDS,
+    KEYED_READ_ATTEMPTS,
+    KEYED_READ_PAUSE_SECONDS,
+    MOTION_CHECK_MAX_BACKOFF,
     MOTION_HOLD_SECONDS,
+    REPLY_TIMEOUT_SECONDS,
     STORAGE_VERSION,
     UUID_CHAR_FIRMWARE_REV,
     WAKE_WAIT_TIMEOUT_SECONDS,
@@ -62,6 +72,7 @@ from .protocol import (
     decode_reply,
     encode_command,
     format_firmware_bytes,
+    motion_counter_step,
     parse_motion_summary_a056,
     parse_owner_key_hex,
 )
@@ -119,15 +130,20 @@ def scanner_room_name(hass: HomeAssistant, source: str | None) -> str | None:
                 area_id = parent.area_id
                 break
     if area_id is None:
-        by_entry = getattr(getattr(registry, "devices", None), "get_devices_for_config_entry_id", None)
-        if by_entry is not None:
-            for device in devices:
-                for entry_id in getattr(device, "config_entries", ()) or ():
-                    area_id = next((d.area_id for d in by_entry(entry_id) if d.area_id), None)
-                    if area_id:
-                        break
+        for device in devices:
+            for entry_id in getattr(device, "config_entries", ()) or ():
+                area_id = next(
+                    (
+                        d.area_id
+                        for d in dr.async_entries_for_config_entry(registry, entry_id)
+                        if d.area_id
+                    ),
+                    None,
+                )
                 if area_id:
                     break
+            if area_id:
+                break
     if area_id is None:
         return None
     area = ar.async_get(hass).async_get_area(area_id)
@@ -153,6 +169,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)
         )
         self._owner_key: bytes | None = self._load_owner_key(entry)
+        self.motion_check_minutes: int = self._load_check_minutes(entry)
         self.state = OneKeyTagState(
             address=self.address,
             name=entry.title or DEFAULT_MODEL,
@@ -182,6 +199,13 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._stopping: bool = False
         self._started_mono: float = time.monotonic()
         self._owner_key_rejected: bool = False
+        # Result of the keyed part of the last session: ok, rejected or no_reply.
+        self._keyed_result: str | None = None
+        # Movement checks (owner key only): short keyed reads of the counter.
+        self._check_task: asyncio.Task[None] | None = None
+        self._checking: bool = False
+        self._check_failures: int = 0
+        self._next_check_mono: float = time.monotonic() + FIRST_MOTION_CHECK_DELAY_SECONDS
         # Find it progress for the card and the ring status sensor (memory only).
         self.ring_status: str = "idle"
         self.ring_status_changed: dt.datetime | None = None
@@ -196,13 +220,33 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         except ValueError:
             return None
 
+    @staticmethod
+    def _load_check_minutes(entry: ConfigEntry) -> int:
+        raw = entry.options.get(CONF_MOTION_CHECK_MINUTES)
+        if raw is None:  # 0 is a real value: checks off.
+            return DEFAULT_MOTION_CHECK_MINUTES
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            return DEFAULT_MOTION_CHECK_MINUTES
+
+    @property
+    def has_owner_key(self) -> bool:
+        """True when the owner key is set, so the motion counter can be read."""
+        return self._owner_key is not None
+
     @callback
     def apply_options(self) -> None:
         """Apply updated options in place without duplicating the GATT lock."""
         self.presence_timeout_s = int(
             self.entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)
         )
+        old_key, old_minutes = self._owner_key, self.motion_check_minutes
         self._owner_key = self._load_owner_key(self.entry)
+        self.motion_check_minutes = self._load_check_minutes(self.entry)
+        if old_key != self._owner_key or old_minutes != self.motion_check_minutes:
+            self._check_failures = 0
+            self._next_check_mono = time.monotonic() + FIRST_MOTION_CHECK_DELAY_SECONDS
         self.async_update_listeners()
 
     async def _async_update_data(self) -> OneKeyTagState:
@@ -227,6 +271,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         """Restore persisted telemetry from Store and register passive BLE listeners."""
         self._stopping = False
         self._started_mono = time.monotonic()
+        self._next_check_mono = self._started_mono + FIRST_MOTION_CHECK_DELAY_SECONDS
         stored = await self._store.async_load()
         self.state.restore_from_store(stored)
 
@@ -273,6 +318,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._wake_event.set()
         if self._active_gatt_task and not self._active_gatt_task.done():
             self._active_gatt_task.cancel()
+        if self._check_task and not self._check_task.done():
+            self._check_task.cancel()
 
     async def async_stop(self) -> None:
         """Unsubscribe callbacks, cancel any pending GATT wait, and flush Store."""
@@ -291,6 +338,13 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         if self._unsub_timer:
             self._unsub_timer()
             self._unsub_timer = None
+        if self._check_task and not self._check_task.done():
+            self._check_task.cancel()
+            try:
+                await self._check_task
+            except (asyncio.CancelledError, HomeAssistantError):
+                pass
+        self._check_task = None
         if self._active_gatt_task and not self._active_gatt_task.done():
             self._active_gatt_task.cancel()
             try:
@@ -387,18 +441,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             if decoded.battery_pct is not None and decoded.battery_pct != self.state.battery_pct:
                 self.state.battery_pct = decoded.battery_pct
                 dirty_store = True
-
-            # Only transition motion / timestamps on genuinely new live advertisements!
-            if is_new_advert:
-                if decoded.motion_active is True and adv_age <= MOTION_HOLD_SECONDS:
-                    if not self.state.is_moving and not from_cache:
-                        self.state.motion_count += 1
-                    self.state.is_moving = True
-                    self._last_motion_mono = effective_adv_mono
-                    self.state.last_motion = dt_util.utcnow() - timedelta(seconds=adv_age)
-                    dirty_store = True
-                elif decoded.motion_active is False and self.state.is_moving:
-                    self.state.is_moving = False
+            # Adverts carry no motion (measured 12/17/2026). Motion comes only
+            # from the tag's counter, read with the owner key.
 
         if dirty_store:
             self._schedule_store_save()
@@ -430,9 +474,89 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 changed = True
         if changed:
             self.async_update_listeners()
+        self._maybe_start_motion_check()
+
+    # Movement checks ---------------------------------------------------------
+
+    def _recent_connectable_device(self) -> Any:
+        """The tag's BLE device if a scanner that can connect heard it lately.
+
+        The tag beacons every 3 s, but scanners miss most packets and Home
+        Assistant does not report a repeat of the same advert, so the time
+        seen here can be a minute old while the tag is right there.
+        """
+        svc = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        if svc is None or (bluetooth.MONOTONIC_TIME() - svc.time) > CONNECTABLE_RECENT_SECONDS:
+            return None
+        return bluetooth.async_ble_device_from_address(
+            self.hass, self.address, connectable=True
+        )
+
+    @callback
+    def _maybe_start_motion_check(self) -> None:
+        """Start a movement check when one is due. Skips quietly otherwise."""
+        if (
+            self._stopping
+            or self._owner_key is None
+            or self.motion_check_minutes <= 0
+            or time.monotonic() < self._next_check_mono
+            or (self._check_task is not None and not self._check_task.done())
+            or self._gatt_lock.locked()  # Find it or Sync is running
+            or not self.state.in_range
+            or bluetooth.async_scanner_count(self.hass, connectable=True) == 0
+            or self._recent_connectable_device() is None
+        ):
+            return
+        self._check_task = self.hass.async_create_background_task(
+            self._async_motion_check(), f"{DOMAIN} movement check {self.state.name}"
+        )
+
+    async def _async_motion_check(self) -> None:
+        """One short keyed connection to read the motion counter. Never raises."""
+        interval = max(1, self.motion_check_minutes) * 60.0
+        self._checking = True
+        try:
+            await self._run_short_gatt_session(tone=None, check=True)
+        except asyncio.CancelledError:
+            # Find it or a stop took over. Try again at the next interval.
+            self._next_check_mono = time.monotonic() + interval
+            raise
+        except Exception as err:  # noqa: BLE001 - a check must never surface
+            self._check_failures += 1
+            backoff = min(2**self._check_failures, MOTION_CHECK_MAX_BACKOFF)
+            self._next_check_mono = time.monotonic() + interval * backoff
+            _LOGGER.debug(
+                "Movement check for %s failed (%s), next in %d min",
+                self.state.name,
+                getattr(err, "translation_key", None) or type(err).__name__,
+                int(interval * backoff / 60),
+            )
+        else:
+            self._check_failures = 0
+            self._next_check_mono = time.monotonic() + interval
+        finally:
+            self._checking = False
+
+    @callback
+    def _apply_counter_read(self, counter: int) -> None:
+        """Turn one read of the tag's motion counter into Motion and Last Motion.
+
+        The counter says that the tag moved, not when. Last Motion is the time
+        of the read that noticed the change.
+        """
+        kind, moves = motion_counter_step(self.state.motion_count, counter)
+        now = dt_util.utcnow()
+        self.state.motion_count = counter & 0xFFFF
+        self.state.last_motion_check = now
+        if moves > 0:
+            self.state.is_moving = True
+            self.state.last_motion = now
+            self._last_motion_mono = time.monotonic()
+        _LOGGER.debug("Motion counter for %s: %s (%d)", self.state.name, kind, moves)
+        self._schedule_store_save()
 
     async def _await_fresh_connectable_device(self) -> Any:
-        """Wait up to WAKE_WAIT_TIMEOUT_SECONDS for a fresh (<6s) connectable advert."""
+        """Return the tag's device at once if heard lately, else wait for it."""
         if self._stopping:
             raise self._error("unloading")
         if bluetooth.async_scanner_count(self.hass, connectable=True) == 0:
@@ -449,35 +573,20 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 last_seen=_when(self.state.last_seen),
             )
 
-        baseline_svc = bluetooth.async_last_service_info(
-            self.hass, self.address, connectable=True
-        )
-        if baseline_svc is not None and (bluetooth.MONOTONIC_TIME() - baseline_svc.time) < 6.0:
-            dev = bluetooth.async_ble_device_from_address(
-                self.hass, self.address, connectable=True
-            )
-            if dev is not None:
-                return dev
-        baseline_time = baseline_svc.time if baseline_svc is not None else 0.0
+        dev = self._recent_connectable_device()
+        if dev is not None:
+            return dev
 
-        # Poll connectable service_info every 0.5 s alongside _wake_event so identical
-        # payloads deduplicated by habluetooth still wake us immediately!
+        # Not heard lately by a scanner that can connect: poll every 0.5 s,
+        # woken early by any new advert, until one does.
         deadline = time.monotonic() + WAKE_WAIT_TIMEOUT_SECONDS
         self._wake_event.clear()
         while time.monotonic() < deadline:
             if self._stopping:
                 raise self._error("unloading")
-            svc = bluetooth.async_last_service_info(
-                self.hass, self.address, connectable=True
-            )
-            if svc is not None and (
-                svc.time > baseline_time or (bluetooth.MONOTONIC_TIME() - svc.time) < 6.0
-            ):
-                dev = bluetooth.async_ble_device_from_address(
-                    self.hass, self.address, connectable=True
-                )
-                if dev is not None:
-                    return dev
+            dev = self._recent_connectable_device()
+            if dev is not None:
+                return dev
             try:
                 await asyncio.wait_for(self._wake_event.wait(), timeout=0.5)
                 self._wake_event.clear()
@@ -488,13 +597,24 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             raise self._error("unloading")
         raise self._error("tag_asleep", seconds=str(int(WAKE_WAIT_TIMEOUT_SECONDS)))
 
-    async def _run_short_gatt_session(self, *, tone: int | None) -> None:
-        """Connect briefly on wake, act, and disconnect immediately to protect the coin cell."""
+    async def _run_short_gatt_session(self, *, tone: int | None, check: bool = False) -> None:
+        """Connect briefly, act, and disconnect at once to protect the coin cell.
+
+        tone: ring the speaker. check: movement check (keyed counter read only,
+        no waiting for the tag). Neither: Sync.
+        """
         if self._stopping:
             raise self._error("unloading")
+        if not check and self._check_task is not None and not self._check_task.done():
+            # A movement check never holds up Find it or Sync.
+            self._check_task.cancel()
+            try:
+                await self._check_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
         if self._gatt_lock.locked():
             raise self._error("busy")
-        if tone is None and self._last_sync_mono > 0:
+        if tone is None and not check and self._last_sync_mono > 0:
             elapsed = time.monotonic() - self._last_sync_mono
             if elapsed < GATT_COOLDOWN_SECONDS:
                 wait_rem = int(GATT_COOLDOWN_SECONDS - elapsed) + 1
@@ -508,20 +628,26 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             if tone is not None:
                 self._set_ring_status("waiting")
             try:
-                ble_device = await self._await_fresh_connectable_device()
+                if check:
+                    ble_device = self._recent_connectable_device()
+                    if ble_device is None:
+                        raise self._error("cannot_connect")
+                else:
+                    ble_device = await self._await_fresh_connectable_device()
                 if self._stopping:
                     raise self._error("unloading")
                 if tone is not None:
                     self._set_ring_status("connecting")
-                client = await establish_connection(
-                    BleakClientWithServiceCache,
-                    ble_device,
-                    self.state.name,
-                    max_attempts=CONNECT_MAX_ATTEMPTS,
-                )
+                async with asyncio.timeout(CONNECT_TIMEOUT_SECONDS):
+                    client = await establish_connection(
+                        BleakClientWithServiceCache,
+                        ble_device,
+                        self.state.name,
+                        max_attempts=CHECK_CONNECT_MAX_ATTEMPTS if check else CONNECT_MAX_ATTEMPTS,
+                    )
                 async with asyncio.timeout(GATT_SESSION_TIMEOUT_SECONDS):
-                    dirty = await self._execute_pipe_commands(client, tone=tone)
-                if tone is None:
+                    dirty = await self._execute_pipe_commands(client, tone=tone, check=check)
+                if tone is None and not check:
                     self._last_sync_mono = time.monotonic()
                 ok = True
             except BleakCharacteristicNotFoundError as err:
@@ -559,7 +685,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 self.async_update_listeners()
 
     async def _execute_pipe_commands(
-        self, client: BleakClient, *, tone: int | None
+        self, client: BleakClient, *, tone: int | None, check: bool = False
     ) -> bool:
         """Execute either an immediate ring (tone != None) or a status/telemetry sync."""
         rx_queue: asyncio.Queue[bytes] = asyncio.Queue()
@@ -569,7 +695,9 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         )
         seq = 0
 
-        async def _xfer(raw_cmd: bytes, expected_seq: int, timeout: float = 1.5) -> bytes | None:
+        async def _xfer(
+            raw_cmd: bytes, expected_seq: int, timeout: float = REPLY_TIMEOUT_SECONDS
+        ) -> bytes | None:
             while not rx_queue.empty():
                 rx_queue.get_nowait()
             await client.write_gatt_char(UUID_CHAR_COMMAND_PIPE, raw_cmd, response=False)
@@ -604,9 +732,21 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 raise OneKeyProtocolError("Unexpected reply to speaker ring command")
             return False
 
-        # Path B: On-Demand Telemetry Sync (zero-key commands + optional owner_key commands)
+        # Path B: movement check (keyed counter read only) or Sync. The keyed
+        # part goes first, right after connecting, as in the 12/17/2026 test
+        # where the open and the first read were answered.
         got_any = False
         dirty = False
+        self._keyed_result = None
+        if self._owner_key is not None:
+            counter = await self._keyed_counter_read(_xfer, _next_seq, write_rtc=not check)
+            if counter is not None:
+                got_any = True
+                self._apply_counter_read(counter)
+        if check:
+            if self._keyed_result != "ok":
+                raise OneKeyProtocolError(f"Movement check got {self._keyed_result}")
+            return False
 
         if self.state.fw_version is None:
             try:
@@ -620,7 +760,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 pass
 
         s_st = _next_seq()
-        r_st = await _xfer(encode_command(CMD_READ_STATUS, s_st), s_st, timeout=1.2)
+        r_st = await _xfer(encode_command(CMD_READ_STATUS, s_st), s_st)
         if r_st:
             dec_st = decode_reply(r_st)
             if dec_st.reply_type == RESP_DATA and dec_st.payload:
@@ -630,7 +770,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                     dirty = True
 
         s_fw = _next_seq()
-        r_fw = await _xfer(encode_command(CMD_READ_FIRMWARE, s_fw), s_fw, timeout=1.2)
+        r_fw = await _xfer(encode_command(CMD_READ_FIRMWARE, s_fw), s_fw)
         if r_fw:
             dec_fw = decode_reply(r_fw)
             if dec_fw.reply_type == RESP_DATA:
@@ -640,45 +780,79 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                     self.state.fw_version = fw_s
                     dirty = True
 
-        # Optional 8-byte 0x003B owner key unlocks RTC write (0x0037) and hardware 0xA056 wake counter
-        if self._owner_key is not None:
-            s_open = _next_seq()
-            r_open = await _xfer(build_session_auth_command(s_open, self._owner_key), s_open, timeout=1.0)
-            self._owner_key_rejected = bool(r_open) and decode_reply(r_open).reply_type != RESP_ACK
-            if r_open and decode_reply(r_open).reply_type == RESP_ACK:
-                now_epoch = int(time.time())
-                if now_epoch > 1_700_000_000:
-                    s_rtc = _next_seq()
-                    await _xfer(build_rtc_sync_command(s_rtc, now_epoch), s_rtc, timeout=1.0)
-                s_ms = _next_seq()
-                r_ms = await _xfer(build_attr_read_command(s_ms, REG_MOTION_SUMMARY, 0), s_ms, timeout=1.2)
-                if r_ms:
-                    dec_ms = decode_reply(r_ms)
-                    if dec_ms.reply_type == RESP_DATA:
-                        summary = parse_motion_summary_a056(dec_ms.payload)
-                        if summary is not None:
-                            got_any = True
-                            if summary.wake_count > self.state.motion_count:
-                                self.state.motion_count = summary.wake_count
-                                dirty = True
-                            if summary.sensor_current != self.state.sensor_byte:
-                                self.state.sensor_byte = summary.sensor_current
-                                dirty = True
-                s_close = _next_seq()
-                await _xfer(build_session_auth_command(s_close, self._owner_key), s_close, timeout=0.8)
-
         if not got_any:
             raise OneKeyProtocolError("Tag did not respond to status/firmware queries")
         return dirty
+
+    async def _keyed_counter_read(self, xfer, next_seq, *, write_rtc: bool) -> int | None:
+        """Open the 0x003B owner-key session, read the 0xA056 counter, close.
+
+        Sets self._keyed_result to ok, rejected or no_reply. Every read is
+        retried with a new sequence number after a short pause, because a
+        second read sent soon after the first got no reply on the real tag.
+        """
+        assert self._owner_key is not None
+        s_open = next_seq()
+        r_open = await xfer(build_session_auth_command(s_open, self._owner_key), s_open)
+        if r_open is None:
+            # Not retried: the same write also closes the session.
+            self._keyed_result = "no_reply"
+            return None
+        if decode_reply(r_open).reply_type != RESP_ACK:
+            self._keyed_result = "rejected"
+            return None
+        counter: int | None = None
+        try:
+            for attempt in range(KEYED_READ_ATTEMPTS):
+                if attempt:
+                    await asyncio.sleep(KEYED_READ_PAUSE_SECONDS)
+                s_ms = next_seq()
+                r_ms = await xfer(build_attr_read_command(s_ms, REG_MOTION_SUMMARY, 0), s_ms)
+                if r_ms is None:
+                    continue
+                dec_ms = decode_reply(r_ms)
+                if dec_ms.reply_type != RESP_DATA:
+                    continue
+                summary = parse_motion_summary_a056(dec_ms.payload)
+                if summary is not None:
+                    counter = summary.wake_count
+                    if summary.sensor_current != self.state.sensor_byte:
+                        self.state.sensor_byte = summary.sensor_current
+                    break
+            if write_rtc and counter is not None:
+                now_epoch = int(time.time())
+                if now_epoch > 1_700_000_000:
+                    s_rtc = next_seq()
+                    await xfer(build_rtc_sync_command(s_rtc, now_epoch), s_rtc)
+        finally:
+            s_close = next_seq()
+            try:
+                await xfer(build_session_auth_command(s_close, self._owner_key), s_close, 1.0)
+            except (BleakError, TimeoutError, OSError):
+                pass
+        self._keyed_result = "ok" if counter is not None else "no_reply"
+        return counter
 
     async def async_ring_tag(self, tone: int = 1) -> None:
         """Ring the tag's built-in speaker with Tone 1, 2, or 3 (zero key required)."""
         await self._run_short_gatt_session(tone=tone)
 
     async def async_sync_telemetry(self) -> None:
-        """Query tag firmware/status (and sync RTC + hardware counter if owner_key is set)."""
+        """Read status and firmware, and with the owner key the motion counter.
+
+        With a key set, Sync only reports success when the counter was read.
+        """
         self._owner_key_rejected = False
         await self._run_short_gatt_session(tone=None)
+        if self._keyed_result == "rejected":
+            self._owner_key_rejected = True
         if self._owner_key_rejected:
             # The rest of the sync worked; only the owner key part was refused.
             raise self._error("owner_key_rejected")
+        if self._owner_key is None:
+            return
+        if self._keyed_result != "ok":
+            raise self._error("motion_not_read")
+        # Counts as this interval's movement check.
+        self._check_failures = 0
+        self._next_check_mono = time.monotonic() + max(1, self.motion_check_minutes) * 60.0

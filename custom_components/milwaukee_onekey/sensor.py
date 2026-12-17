@@ -32,6 +32,8 @@ class OneKeySensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[OneKeyTagState], int | float | str | dt.datetime | None]
     attrs_fn: Callable[[OneKeyTagState], dict[str, Any]] | None = None
+    # Comes from the tag's motion counter, so only exists with the owner key.
+    needs_owner_key: bool = False
 
 
 SENSORS: tuple[OneKeySensorDescription, ...] = (
@@ -53,6 +55,7 @@ SENSORS: tuple[OneKeySensorDescription, ...] = (
     OneKeySensorDescription(
         key="motion_count",
         translation_key="motion_count",
+        needs_owner_key=True,
         icon="mdi:vibrate",
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda s: s.motion_count,
@@ -60,6 +63,7 @@ SENSORS: tuple[OneKeySensorDescription, ...] = (
     OneKeySensorDescription(
         key="last_motion",
         translation_key="last_motion",
+        needs_owner_key=True,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:motion-outline",
         value_fn=lambda s: s.last_motion,
@@ -120,7 +124,11 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(
         [
-            *(MilwaukeeOneKeySensor(coordinator, desc) for desc in SENSORS),
+            *(
+                MilwaukeeOneKeySensor(coordinator, desc)
+                for desc in SENSORS
+                if coordinator.has_owner_key or not desc.needs_owner_key
+            ),
             MilwaukeeOneKeyRingStatusSensor(coordinator, RING_STATUS),
         ]
     )

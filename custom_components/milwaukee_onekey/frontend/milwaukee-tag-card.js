@@ -345,7 +345,6 @@
       const room = nearest?.attributes?.room;
 
       let status;
-      let resting = false;
       if (away) {
         const heard = inRange.attributes?.last_heard || (okVal(lastSeenEnt) && lastSeenEnt.state);
         status = whereHtml({ away: true, room, since: heard ? when(hass, heard) : "" });
@@ -353,9 +352,7 @@
         // last_heard moves at most every 30 seconds while in range, so allow for that.
         const fresh = seenIso && now - new Date(seenIso).getTime() < 90000;
         const a = fresh ? "just now" : ago(seenIso, now) || "recently";
-        resting = a !== "just now";
         status = whereHtml({ room, receiver: proxy, heard: a });
-        if (resting && cfg.layout !== "compact") status += ". Resting, checks in about once a minute";
       } else if (inRange?.state === "unavailable") {
         status = "Not available right now. Check the tag under Settings, Devices and services";
       } else {
@@ -371,13 +368,16 @@
           ? ""
           : `<button class="chip ${batCls}" data-more="${esc(ents.battery)}" aria-label="Battery ${pct} percent"><ha-icon icon="${batIcon}"></ha-icon>${pct}%</button>`;
 
-      const isMoving = moving?.state === "on";
+      // Motion entities exist only with the owner key and come from the
+      // tag's own counter, read every so often. A read notices that the tag
+      // moved since the last read, not when, so the chip says "noticed".
+      // Without the key there is no chip at all.
       let motionChip = "";
-      if (isMoving) {
-        motionChip = `<button class="chip live" data-more="${esc(ents.moving)}"><ha-icon icon="mdi:motion"></ha-icon>Moving now</button>`;
-      } else if (okVal(lastMotion)) {
-        // Only when it ever moved: "No motion seen yet" says nothing useful.
-        motionChip = `<button class="chip" data-more="${esc(ents.last_motion)}" aria-label="Last moved ${esc(when(hass, lastMotion.state))}"><ha-icon icon="mdi:motion-outline"></ha-icon>Moved ${esc(when(hass, lastMotion.state))}</button>`;
+      if (ents.moving && okVal(lastMotion)) {
+        const t = when(hass, lastMotion.state);
+        const live = moving?.state === "on";
+        const label = live ? "Movement noticed just now" : `Movement noticed ${t}`;
+        motionChip = `<button class="chip${live ? " live" : ""}" data-more="${esc(ents.last_motion)}" aria-label="${esc(label)}. The tag moved some time before this check."><ha-icon icon="${live ? "mdi:motion" : "mdi:motion-outline"}"></ha-icon>${esc(live ? "Moved, noticed just now" : `Moved, noticed ${t}`)}</button>`;
       }
 
       const compact = cfg.layout === "compact";
@@ -391,8 +391,8 @@
           rs === "connecting"
             ? "Ringing the tag now."
             : compact
-              ? "Waiting for the tag to check in."
-              : "Waiting for the tag to check in. A resting tag can take up to a minute and a half. Shaking it wakes it at once.";
+              ? "Waiting to hear the tag."
+              : "Waiting for a Bluetooth adapter or proxy that can connect to hear the tag. Gives up after a minute.";
       }
       const msg = !waiting && this._msg ? this._msg : null;
       const findBtn = toneId
@@ -440,7 +440,7 @@
     window.customCards.push({
       type: TYPE,
       name: "ONE-KEY tag",
-      description: "Battery, motion, where the tag was last heard, and Find it.",
+      description: "Battery, where the tag was last heard, and Find it. Shows when it moved if the owner key is set.",
       preview: true,
       documentationURL: "https://github.com/ciaran-png/ha-milwaukee-onekey",
       getEntitySuggestion: (hass, entityId) => {

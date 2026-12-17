@@ -31,6 +31,9 @@ ALLOWED_SYNTHETIC_MACS = {
     "00:00:00:00:00:00",
     "60:f0:aa:00:00:01",
     "60:f0:aa:00:00:02",
+    # Placeholder proxies in tests/test_rooms.py (the test Home Assistant's AA:AA:AA range).
+    "aa:aa:aa:00:00:f8",
+    "aa:aa:aa:00:00:fa",
 }
 
 ALLOWED_SYNTHETIC_HEX32 = {

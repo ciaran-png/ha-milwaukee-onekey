@@ -27,12 +27,15 @@ class OneKeyBinarySensorDescription(BinarySensorEntityDescription):
     """Describe a Milwaukee ONE-KEY binary sensor entity."""
 
     value_fn: Callable[[OneKeyTagState], bool | None]
+    # Comes from the tag's motion counter, so only exists with the owner key.
+    needs_owner_key: bool = False
 
 
 BINARY_SENSORS: tuple[OneKeyBinarySensorDescription, ...] = (
     OneKeyBinarySensorDescription(
         key="moving",
         translation_key="moving",
+        needs_owner_key=True,
         device_class=BinarySensorDeviceClass.MOVING,
         value_fn=lambda s: s.is_moving,
     ),
@@ -61,7 +64,9 @@ async def async_setup_entry(
     """Set up Milwaukee ONE-KEY binary sensors."""
     coordinator = entry.runtime_data
     async_add_entities(
-        MilwaukeeOneKeyBinarySensor(coordinator, desc) for desc in BINARY_SENSORS
+        MilwaukeeOneKeyBinarySensor(coordinator, desc)
+        for desc in BINARY_SENSORS
+        if coordinator.has_owner_key or not desc.needs_owner_key
     )
 
 

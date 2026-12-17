@@ -153,7 +153,18 @@ async def test_options_flow_validates_owner_key(hass) -> None:
         result["flow_id"], {"presence_timeout": 300.0, "owner_key": " 0011223344556677 "}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"presence_timeout": 300, "owner_key": "0011223344556677"}
+    assert entry.options == {
+        "presence_timeout": 300,
+        "owner_key": "0011223344556677",
+        "motion_check_minutes": 30,
+    }
+    # 0 turns movement checks off and stays 0.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"presence_timeout": 300, "owner_key": "0011223344556677", "motion_check_minutes": 0},
+    )
+    assert entry.options["motion_check_minutes"] == 0
 
 
 async def test_options_keep_old_entries_working(hass) -> None:
@@ -163,6 +174,7 @@ async def test_options_keep_old_entries_working(hass) -> None:
     schema = result["data_schema"].schema
     defaults = {str(k): k.default() for k in schema if hasattr(k, "default") and callable(k.default)}
     assert defaults["presence_timeout"] == 600
+    assert defaults["motion_check_minutes"] == 30
 
 
 async def test_reconfigure_updates_settings_not_identity(hass, caplog) -> None:

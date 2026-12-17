@@ -6,7 +6,7 @@ hardware (STMicroelectronics BlueNRG-LP, firmware 02.02.02.00).
 Implements:
   1. Dual-endianness Milwaukee Company ID (0x0165 / 0x6501) passive advertisement decoder:
      - 5-byte factory-unpaired frame:  01 00 || <tag_id_3B>
-     - 14-byte activated status frame: 01 00 || <tag_id_3B> || <sensor_1B> || <flags_1B> || <motion_6B> || <battery_1B>
+     - 14-byte activated status frame: 01 00 || <tag_id_3B> || <sensor_1B> || <flags_1B> || <6B, not motion> || <battery_1B>
      - 23-byte rolling proximity frame: 02 15 || <rolling_uuid_16B> || <major_2B> || <minor_2B> || <tx_power_1B>
   2. Service 0xFDF5 / Characteristic 80c7b47e-0d04-44d9-9fa7-245e83c4fc66 command & reply codec:
      - Request:       <cmd_u8> <seq_u8> <len_u8> <payload...> <sum16_be>
@@ -75,7 +75,6 @@ ERROR_CODES: Final[dict[int, str]] = {
 
 TAG_PRODUCT_HEADER: Final[bytes] = b"\x01\x00"
 PROXIMITY_FRAME_HEADER: Final[bytes] = b"\x02\x15"
-IDLE_MOTION_TAIL: Final[bytes] = b"\xff" * 7
 
 
 class OneKeyProtocolError(Exception):
@@ -94,8 +93,8 @@ class OneKeyAdvertisement:
     is_activated: bool | None = None
     tag_id_hex: str | None = None
     sensor_byte: int | None = None
+    # Raw byte 6. Seen as 0x00 and, twice, 0x40. Meaning unknown.
     status_flags: int | None = None
-    motion_active: bool | None = None
     battery_pct: int | None = None
     calibrated_rssi_1m: int | None = None
 
@@ -110,9 +109,16 @@ class OneKeyReply:
     error_code: int | None = None
 
 
+COUNTER_MODULUS: Final[int] = 0x10000
+
+
 @dataclass(frozen=True)
 class OneKeyMotionSummary:
-    """Decoded 12-byte register 0xA056 telemetry block."""
+    """Decoded 12-byte register 0xA056 telemetry block.
+
+    wake_count (first two bytes, big endian) is a motion counter: 99 before a
+    shake, 105 during it and 106 after it on one tag, Thu 12/17/2026.
+    """
 
     wake_count: int
     sensor_current: int
@@ -263,29 +269,18 @@ def decode_onekey_advertisement(
             tag_id_hex = raw[2:5].hex()
             sensor_b = raw[5]
             flags_b = raw[6]
-            tail7 = raw[7:14]
-            if tail7 == IDLE_MOTION_TAIL:
-                return OneKeyAdvertisement(
-                    frame_type="telemetry",
-                    is_activated=True,
-                    tag_id_hex=tag_id_hex,
-                    sensor_byte=sensor_b,
-                    status_flags=flags_b,
-                    motion_active=False,
-                    battery_pct=None,
-                )
-
-            motion_bytes = raw[7:13]
+            # Bytes 7..12 do not carry motion. On an activated tag they read
+            # 80 00 00 00 00 00 while still, while shaken and after (measured
+            # on every packet on channel 37, Thu 12/17/2026). Motion lives in
+            # the tag's own counter, register 0xA056, behind the owner key.
             bat_raw = raw[13]
             bat_pct = int(bat_raw) if 0 <= bat_raw <= 100 else None
-            current_moving = bool(motion_bytes[0] & 0x80) and motion_bytes != b"\xff" * 6
             return OneKeyAdvertisement(
                 frame_type="telemetry",
                 is_activated=True,
                 tag_id_hex=tag_id_hex,
                 sensor_byte=sensor_b,
                 status_flags=flags_b,
-                motion_active=current_moving,
                 battery_pct=bat_pct,
             )
 
@@ -303,3 +298,28 @@ def decode_onekey_advertisement(
         return OneKeyAdvertisement(frame_type="service_only")
 
     return None
+
+
+COUNTER_WRAP_WINDOW: Final[int] = 256
+
+
+def motion_counter_step(previous: int | None, current: int) -> tuple[str, int]:
+    """Compare two reads of the 0xA056 motion counter.
+
+    Returns (kind, moves):
+      baseline: no earlier read, so nothing can be said about movement
+      same:     no movement between the two reads
+      up:       moved, `moves` counts since the earlier read
+      wrap:     moved, the counter passed 65535 and started again at 0
+      reset:    the counter went down (tag reset or battery change), new baseline
+    """
+    current &= 0xFFFF
+    if previous is None:
+        return "baseline", 0
+    if current == previous:
+        return "same", 0
+    if current > previous:
+        return "up", current - previous
+    if previous >= COUNTER_MODULUS - COUNTER_WRAP_WINDOW and current < COUNTER_WRAP_WINDOW:
+        return "wrap", current + COUNTER_MODULUS - previous
+    return "reset", 0

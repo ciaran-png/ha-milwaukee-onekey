@@ -1,0 +1,328 @@
+"""Motion from the tag's own counter (register 0xA056), never from adverts.
+
+Measured on a real tag, Thu 12/17/2026: the advert bytes 7..12 stay
+80 00 00 00 00 00 while still and while shaken, the counter read 99, 105
+during a shake and 106 after it, and every second read sent soon after the
+first got no reply. The fake tag below copies that last part.
+"""
+from __future__ import annotations
+
+import struct
+import time
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from custom_components.milwaukee_onekey.protocol import (
+    decode_onekey_advertisement,
+    motion_counter_step,
+)
+
+
+def test_counter_step_baseline_up_same_reset_and_wrap() -> None:
+    assert motion_counter_step(None, 99) == ("baseline", 0)
+    assert motion_counter_step(99, 99) == ("same", 0)
+    assert motion_counter_step(99, 105) == ("up", 6)
+    # Down by a lot: the tag was reset. New baseline, not a movement.
+    assert motion_counter_step(105, 3) == ("reset", 0)
+    assert motion_counter_step(65534, 2) == ("wrap", 4)
+    assert motion_counter_step(65535, 0) == ("wrap", 1)
+
+
+def test_status_advert_says_nothing_about_motion() -> None:
+    still = decode_onekey_advertisement({0x0165: bytes.fromhex("0100aabbcc730080000000000064")})
+    assert still is not None and still.battery_pct == 100
+    assert not hasattr(still, "motion_active")
+
+
+pytest.importorskip("homeassistant")
+
+from bleak.backends.device import BLEDevice  # noqa: E402
+from homeassistant import config_entries  # noqa: E402
+from homeassistant.config_entries import ConfigEntryState  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
+from homeassistant.helpers import entity_registry as er  # noqa: E402
+from homeassistant.helpers.storage import Store  # noqa: E402
+
+from .conftest import TAG_ADDRESS, make_info  # noqa: E402
+
+DOMAIN = "milwaukee_onekey"
+KEY = "0011223344556677"
+COORD = "custom_components.milwaukee_onekey.coordinator"
+ENTRY_ID = "01JTESTMILWAUKEEMOTION0000"
+MOTION = (("binary_sensor", "moving"), ("sensor", "motion_count"), ("sensor", "last_motion"))
+
+
+class FakeTag:
+    """Bleak client stand-in for the command pipe."""
+
+    def __init__(self, counter: int = 99, drop_every_second: bool = True, counter_answers: bool = True, key_ok: bool = True) -> None:
+        self.counter = counter
+        self.drop_every_second = drop_every_second
+        self.counter_answers = counter_answers
+        self.key_ok = key_ok
+        self.sent = 0
+        self.counter_reads = 0
+        self.is_connected = True
+        self._cb = None
+
+    async def start_notify(self, _uuid, cb) -> None:
+        self._cb = cb
+
+    async def read_gatt_char(self, _uuid) -> bytes:
+        return bytes([2, 2, 2, 0])
+
+    async def disconnect(self) -> None:
+        self.is_connected = False
+
+    async def clear_cache(self) -> None:
+        return None
+
+    def _reply(self, rtype: int, seq: int, body: bytes = b"") -> None:
+        if rtype == 0x80:
+            frame = bytes([0x80, seq])
+        else:
+            hb = bytes([rtype, seq, len(body)]) + body
+            frame = hb + struct.pack(">H", sum(hb) & 0xFFFF)
+        self._cb(None, bytearray(frame))
+
+    async def write_gatt_char(self, _uuid, data: bytes, response: bool = False) -> None:
+        self.sent += 1
+        cmd, seq, ln = data[0], data[1], data[2]
+        body = data[3 : 3 + ln]
+        if cmd == 0x01 and body[:2] == b"\xa0\x56":
+            self.counter_reads += 1
+        if self.drop_every_second and self.sent % 2 == 0:
+            return
+        if cmd == 0x01 and body[:2] == b"\x00\x3b":
+            if self.key_ok:
+                self._reply(0x80, seq)
+            else:
+                self._reply(0x83, seq, struct.pack(">H", 0x1004))
+        elif cmd == 0x01 and body[:2] == b"\xa0\x56":
+            if self.counter_answers:
+                self._reply(0x81, seq, struct.pack(">HBBHH", self.counter, 0x73, 0x73, 0x0D08, 2) + bytes(4))
+        elif cmd in (0x7E, 0x7F):
+            self._reply(0x81, seq, bytes([2, 2, 2, 0]))
+        else:
+            self._reply(0x80, seq)
+
+
+async def _setup(hass, fake_bt, options=None, store=None, old_entities=False):
+    fake_bt.heard = [make_info(age=1, connectable=True)]
+    entry = config_entries.ConfigEntry(
+        version=1, minor_version=1, domain=DOMAIN, title="ONE-KEY tag BBCC",
+        data={"address": TAG_ADDRESS, "tag_id_hex": "aabbcc"}, source="bluetooth",
+        unique_id=TAG_ADDRESS, options=options or {}, discovery_keys={}, subentries_data=None,
+        entry_id=ENTRY_ID,
+    )
+    if store is not None:
+        await Store(hass, 1, f"{DOMAIN}.{ENTRY_ID}").async_save(store)
+    if old_entities:
+        reg = er.async_get(hass)
+        for platform, key in MOTION:
+            reg.async_get_or_create(platform, DOMAIN, f"{TAG_ADDRESS}_{key}")
+    await hass.config_entries.async_add(entry)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+def _entity(hass, platform, key):
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{TAG_ADDRESS}_{key}")
+
+
+# Store as 0.1.0 left it: a count made from adverts and restarts.
+POLLUTED = {
+    "address": TAG_ADDRESS, "tag_id_hex": "aabbcc", "is_activated": True,
+    "battery_pct": 100, "motion_count": 21,
+    "last_seen": "2026-12-17T18:00:00+00:00", "last_motion": "2026-12-17T18:00:00+00:00",
+}
+
+
+async def test_upgrade_with_key_drops_the_polluted_count(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY}, store=POLLUTED, old_entities=True)
+    coord = entry.runtime_data
+    assert coord.state.motion_count is None
+    assert coord.state.last_motion is None
+    assert coord.state.battery_pct == 100
+    # Same entity ids as before the upgrade, now with no made-up values.
+    assert hass.states.get(_entity(hass, "sensor", "motion_count")).state == "unknown"
+    assert hass.states.get(_entity(hass, "sensor", "last_motion")).state == "unknown"
+    assert hass.states.get(_entity(hass, "binary_sensor", "moving")).state == "off"
+    # The first read after the upgrade is a baseline, not a movement.
+    coord._apply_counter_read(99)
+    assert coord.state.motion_count == 99 and not coord.state.is_moving
+    assert coord.state.last_motion is None
+
+
+async def test_upgrade_without_key_removes_motion_entities(hass, fake_bt) -> None:
+    await _setup(hass, fake_bt, store=POLLUTED, old_entities=True)
+    for platform, key in MOTION:
+        assert _entity(hass, platform, key) is None
+    assert _entity(hass, "sensor", "battery") is not None
+
+
+async def test_counter_survives_restart_once_read(hass, fake_bt) -> None:
+    from custom_components.milwaukee_onekey.models import OneKeyTagState
+
+    st = OneKeyTagState(address=TAG_ADDRESS, name="t")
+    st.motion_count = 106
+    back = OneKeyTagState(address=TAG_ADDRESS, name="t")
+    back.restore_from_store(st.to_store())
+    assert back.motion_count == 106
+
+
+async def test_adverts_never_turn_motion_on(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    for age in (0.5, 0.2, 0.0):
+        coord._ingest_service_info(make_info(age=age), from_cache=False)
+    assert coord.state.is_moving is False
+    assert coord.state.motion_count is None
+
+
+async def test_counter_reads_set_motion_and_handle_reset(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    coord._apply_counter_read(99)
+    assert not coord.state.is_moving
+    coord._apply_counter_read(105)
+    assert coord.state.is_moving and coord.state.last_motion is not None
+    coord.async_update_listeners()
+    assert hass.states.get(_entity(hass, "sensor", "motion_count")).state == "105"
+    assert hass.states.get(_entity(hass, "binary_sensor", "moving")).state == "on"
+    first = coord.state.last_motion
+    coord.state.is_moving = False
+    coord._apply_counter_read(4)  # reset: new baseline
+    assert not coord.state.is_moving and coord.state.last_motion == first
+    assert coord.state.motion_count == 4
+
+
+def _connect(tag):
+    return (
+        patch(f"{COORD}.establish_connection", AsyncMock(return_value=tag)),
+        patch(
+            "homeassistant.components.bluetooth.async_ble_device_from_address",
+            return_value=BLEDevice(TAG_ADDRESS, None, {}),
+        ),
+    )
+
+
+async def test_sync_retries_the_counter_read_like_the_real_tag(hass, fake_bt) -> None:
+    """Every second command unanswered: 0.1.0 reported success without the count."""
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    coord.state.motion_count = 21
+    tag = FakeTag(counter=99)
+    a, b = _connect(tag)
+    with a, b, patch(f"{COORD}.KEYED_READ_PAUSE_SECONDS", 0.01), patch(f"{COORD}.REPLY_TIMEOUT_SECONDS", 0.05):
+        await coord.async_sync_telemetry()
+    assert tag.counter_reads >= 2
+    assert coord.state.motion_count == 99
+    assert coord.state.is_moving  # 21 to 99: the counter went up
+
+
+async def test_sync_never_says_done_when_the_counter_was_not_read(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    tag = FakeTag(drop_every_second=False, counter_answers=False)
+    a, b = _connect(tag)
+    with a, b, patch(f"{COORD}.KEYED_READ_PAUSE_SECONDS", 0.01), patch(f"{COORD}.REPLY_TIMEOUT_SECONDS", 0.05), pytest.raises(HomeAssistantError) as err:
+        await coord.async_sync_telemetry()
+    assert err.value.translation_key == "motion_not_read"
+    assert tag.counter_reads == 3
+    assert coord.state.motion_count is None
+
+
+async def test_sync_with_a_wrong_key_says_so(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    tag = FakeTag(drop_every_second=False, key_ok=False)
+    a, b = _connect(tag)
+    with a, b, pytest.raises(HomeAssistantError) as err:
+        await entry.runtime_data.async_sync_telemetry()
+    assert err.value.translation_key == "owner_key_rejected"
+
+
+async def test_movement_check_baseline_then_movement(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY, "motion_check_minutes": 30})
+    coord = entry.runtime_data
+    tag = FakeTag(counter=99, drop_every_second=False)
+    a, b = _connect(tag)
+    with a, b:
+        coord._next_check_mono = 0
+        coord._maybe_start_motion_check()
+        await coord._check_task
+        assert coord.state.motion_count == 99 and not coord.state.is_moving
+        # Not due again for 30 minutes.
+        assert coord._next_check_mono > time.monotonic() + 29 * 60
+        coord._maybe_start_motion_check()
+        assert coord._check_task.done()
+        tag.counter = 100
+        coord._next_check_mono = 0
+        coord._maybe_start_motion_check()
+        await coord._check_task
+    assert coord.state.is_moving
+    assert coord.state.last_motion_check is not None
+
+
+async def test_movement_check_skips_quietly(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    coord._next_check_mono = 0
+    with patch(f"{COORD}.establish_connection", AsyncMock()) as connect:
+        # Find it or Sync holds the connection.
+        async with coord._gatt_lock:
+            coord._maybe_start_motion_check()
+        assert coord._check_task is None
+        # Out of range.
+        coord.state.in_range = False
+        coord._maybe_start_motion_check()
+        assert coord._check_task is None
+        coord.state.in_range = True
+        # No scanner that can connect heard it lately (the device lookup is None).
+        coord._maybe_start_motion_check()
+        assert coord._check_task is None
+        # Turned off.
+        coord.motion_check_minutes = 0
+        coord._maybe_start_motion_check()
+        assert coord._check_task is None
+    connect.assert_not_called()
+
+
+async def test_movement_check_backs_off_after_failures(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY, "motion_check_minutes": 10})
+    coord = entry.runtime_data
+    a, b = _connect(FakeTag())
+    with a, b, patch(f"{COORD}.establish_connection", AsyncMock(side_effect=TimeoutError)):
+        for expected in (2, 4, 8, 8):
+            coord._next_check_mono = 0
+            coord._maybe_start_motion_check()
+            await coord._check_task  # never raises
+            wait_min = (coord._next_check_mono - time.monotonic()) / 60
+            assert expected * 10 - 1 < wait_min <= expected * 10
+    assert coord._check_failures == 4
+
+
+async def test_find_it_cancels_a_running_check(hass, fake_bt) -> None:
+    import asyncio
+
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    started = asyncio.Event()
+
+    async def _slow_connect(*_a, **_k):
+        started.set()
+        await asyncio.sleep(30)
+
+    a, b = _connect(FakeTag())
+    with a, b, patch(f"{COORD}.establish_connection", _slow_connect):
+        coord._next_check_mono = 0
+        coord._maybe_start_motion_check()
+        await started.wait()
+    ring_tag = FakeTag(drop_every_second=False)
+    a, b = _connect(ring_tag)
+    with a, b:
+        await coord.async_ring_tag(1)
+    assert coord._check_task.cancelled()
+    assert coord.ring_status == "rang"

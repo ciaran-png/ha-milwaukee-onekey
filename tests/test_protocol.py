@@ -113,7 +113,6 @@ def test_passive_advertisement_decoders_dual_endian_and_all_frame_types() -> Non
     assert idle.tag_id_hex == "aabbcc"
     assert idle.sensor_byte == 0x76
     assert idle.status_flags == 0x00
-    assert idle.motion_active is False
     assert idle.battery_pct is None
 
     active = decode_onekey_advertisement(
@@ -122,7 +121,8 @@ def test_passive_advertisement_decoders_dual_endian_and_all_frame_types() -> Non
     assert active is not None
     assert active.frame_type == "telemetry"
     assert active.is_activated is True
-    assert active.motion_active is True
+    # Bytes 7..12 read 80 00 00 00 00 00 still or shaken: no motion field.
+    assert not hasattr(active, "motion_active")
     assert active.battery_pct == 100
 
     prox_payload = bytes.fromhex("0215") + bytes(range(16)) + bytes.fromhex("00010001c8")
