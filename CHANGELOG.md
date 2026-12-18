@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4, 2026-12-17
+
+- The saved owner key is no longer sent to the browser. In 0.2.3 the Configure and Reconfigure forms sent it as the owner key field's starting value. It showed as dots, but the field's show button revealed it. Now the field always starts empty.
+- Leaving the owner key field empty keeps the saved key. Typing a new key replaces it.
+- New switch **Forget the saved owner key**, shown only while a key is saved, removes it. If a new key is typed at the same time, the switch wins and the key is removed.
+- Tests cover keep, replace and forget in both forms, and check that the key is not in anything sent to the browser or in the log.
+
 ## 0.2.3, 2026-12-17
 
 - The owner key field in Configure and Reconfigure is now a password field, so the key shows as dots instead of in clear on screen. A save that leaves the field alone still keeps the saved key.

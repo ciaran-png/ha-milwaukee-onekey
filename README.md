@@ -49,6 +49,8 @@ Good to know:
 
 Without the owner key there is no motion data, and the Motion, Last Motion and Motion Events entities are not created. 0.1.0 showed them for everyone, read from advert bytes that turned out not to carry motion; see [CHANGELOG.md](CHANGELOG.md).
 
+The owner key is set in the tag's settings. Once saved, it is never shown again, not even as dots: the field always starts empty. Leave it empty to keep the saved key, or type a new key to replace it. To remove it, turn on **Forget the saved owner key** (shown only while a key is saved) and save.
+
 With the owner key, Home Assistant reads the tag's own motion counter:
 - **Check for movement every** (default 30 minutes, 0 turns it off). Each check is one short connection, which uses a little of the sealed coin cell, so do not set it very low. **Sync Tag Status** also checks.
 - **Motion Events** is the tag's own number. **Last Motion** is the time of the check that noticed the number went up, not the moment the tag moved, which can be up to one interval earlier. **Motion** turns on for 2 minutes after such a check.

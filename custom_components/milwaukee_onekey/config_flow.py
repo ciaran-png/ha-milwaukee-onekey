@@ -21,6 +21,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -56,6 +57,8 @@ BLUETOOTH_SETUP_URL = (
     "https://my.home-assistant.io/redirect/config_flow_start/?domain=bluetooth"
 )
 CONF_DASHBOARD = "dashboard"
+# Settings form only, never saved: removes the saved owner key.
+CONF_FORGET_OWNER_KEY = "forget_owner_key"
 
 
 async def _async_load_card(hass: Any) -> None:
@@ -100,63 +103,84 @@ def _heard_ago(info: BluetoothServiceInfoBleak) -> str:
     return f"heard {minutes} minute{'s' if minutes != 1 else ''} ago"
 
 
-def _settings_schema(timeout: int, owner_key: str, check_minutes: int) -> vol.Schema:
-    return vol.Schema(
-        {
-            vol.Required(CONF_PRESENCE_TIMEOUT, default=timeout): NumberSelector(
-                NumberSelectorConfig(
-                    min=MIN_PRESENCE_TIMEOUT,
-                    max=MAX_PRESENCE_TIMEOUT,
-                    step=1,
-                    unit_of_measurement="seconds",
-                    mode=NumberSelectorMode.BOX,
-                )
-            ),
-            # Masked like a password. The saved key is the suggested value, so a save
-            # that leaves the field alone keeps it.
-            vol.Optional(
-                CONF_OWNER_KEY, description={"suggested_value": owner_key}
-            ): TextSelector(
-                TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
-            ),
-            vol.Required(CONF_MOTION_CHECK_MINUTES, default=check_minutes): NumberSelector(
-                NumberSelectorConfig(
-                    min=0,
-                    max=MAX_MOTION_CHECK_MINUTES,
-                    step=1,
-                    unit_of_measurement="minutes",
-                    mode=NumberSelectorMode.BOX,
-                )
-            ),
-        }
+def _settings_schema(timeout: int, check_minutes: int, key_saved: bool) -> vol.Schema:
+    """The settings form. The saved owner key is never sent to the browser.
+
+    The key field always starts empty, with no default or suggested value.
+    Empty keeps the saved key. Forget shows only when a key is saved.
+    """
+    fields: dict[Any, Any] = {
+        vol.Required(CONF_PRESENCE_TIMEOUT, default=timeout): NumberSelector(
+            NumberSelectorConfig(
+                min=MIN_PRESENCE_TIMEOUT,
+                max=MAX_PRESENCE_TIMEOUT,
+                step=1,
+                unit_of_measurement="seconds",
+                mode=NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Optional(CONF_OWNER_KEY): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
+        ),
+    }
+    if key_saved:
+        fields[vol.Optional(CONF_FORGET_OWNER_KEY, default=False)] = BooleanSelector()
+    fields[vol.Required(CONF_MOTION_CHECK_MINUTES, default=check_minutes)] = NumberSelector(
+        NumberSelectorConfig(
+            min=0,
+            max=MAX_MOTION_CHECK_MINUTES,
+            step=1,
+            unit_of_measurement="minutes",
+            mode=NumberSelectorMode.BOX,
+        )
     )
+    return vol.Schema(fields)
 
 
-def _validate_settings(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+def _saved_owner_key(entry: ConfigEntry) -> str:
+    """The saved key, looked up the same way the coordinator does."""
+    return str(
+        entry.options.get(CONF_OWNER_KEY, entry.data.get(CONF_OWNER_KEY, ""))
+    ).strip()
+
+
+def _validate_settings(
+    user_input: dict[str, Any], saved_key: str
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Turn the form into options. The forget switch itself is never saved.
+
+    Forget removes the key and ignores the key field. Otherwise a new key
+    replaces the saved one, and an empty or missing field keeps it.
+    """
     errors: dict[str, str] = {}
     raw_key = str(user_input.get(CONF_OWNER_KEY) or "").strip()
-    if raw_key:
+    if user_input.get(CONF_FORGET_OWNER_KEY):
+        owner_key = ""
+    elif raw_key:
+        owner_key = raw_key
         try:
             parse_owner_key_hex(raw_key)
         except ValueError:
             errors[CONF_OWNER_KEY] = "invalid_owner_key"
+    else:
+        owner_key = saved_key
     timeout = int(user_input.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT))
     timeout = max(MIN_PRESENCE_TIMEOUT, min(MAX_PRESENCE_TIMEOUT, timeout))
     minutes = int(user_input.get(CONF_MOTION_CHECK_MINUTES, DEFAULT_MOTION_CHECK_MINUTES))
     minutes = max(0, min(MAX_MOTION_CHECK_MINUTES, minutes))
     return {
         CONF_PRESENCE_TIMEOUT: timeout,
-        CONF_OWNER_KEY: raw_key,
+        CONF_OWNER_KEY: owner_key,
         CONF_MOTION_CHECK_MINUTES: minutes,
     }, errors
 
 
-def _current_settings(entry: ConfigEntry) -> tuple[int, str, int]:
+def _form_schema(entry: ConfigEntry) -> vol.Schema:
     minutes = entry.options.get(CONF_MOTION_CHECK_MINUTES)
-    return (
+    return _settings_schema(
         int(entry.options.get(CONF_PRESENCE_TIMEOUT, DEFAULT_PRESENCE_TIMEOUT)),
-        str(entry.options.get(CONF_OWNER_KEY, "")),
         DEFAULT_MOTION_CHECK_MINUTES if minutes is None else int(minutes),
+        bool(_saved_owner_key(entry)),
     )
 
 
@@ -400,7 +424,7 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            options, errors = _validate_settings(user_input)
+            options, errors = _validate_settings(user_input, _saved_owner_key(entry))
             if not errors:
                 # The entry's update listener applies new options in place, so
                 # no reload here (a reload would also drop a Find it in progress).
@@ -410,7 +434,7 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="reconfigure_successful")
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_settings_schema(*_current_settings(entry)),
+            data_schema=_form_schema(entry),
             errors=errors,
             description_placeholders={"name": entry.title},
         )
@@ -423,14 +447,14 @@ class MilwaukeeOneKeyOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        entry = self.config_entry
         if user_input is not None:
-            options, errors = _validate_settings(user_input)
+            options, errors = _validate_settings(user_input, _saved_owner_key(entry))
             if not errors:
                 return self.async_create_entry(title="", data=options)
-        entry = self.config_entry
         return self.async_show_form(
             step_id="init",
-            data_schema=_settings_schema(*_current_settings(entry)),
+            data_schema=_form_schema(entry),
             errors=errors,
             description_placeholders={"name": entry.title},
         )
