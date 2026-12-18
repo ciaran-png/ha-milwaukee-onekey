@@ -335,11 +335,9 @@
 
       const okVal = (s) => s && !["unknown", "unavailable", ""].includes(s.state);
       const away = inRange?.state === "off";
-      // last_seen is off by default for most users, so fall back to when range or the proxy last changed.
-      const seenIso =
-        (okVal(lastSeenEnt) && lastSeenEnt.state) ||
-        inRange?.attributes?.last_heard ||
-        (inRange?.state === "on" ? (nearest?.last_updated || inRange?.last_changed) : inRange?.last_changed);
+      // Last Seen gives the exact time but is off by default. Without it an
+      // in-range tag was heard within the away time, so the card says "recently".
+      const seenIso = okVal(lastSeenEnt) ? lastSeenEnt.state : null;
       const proxy = okVal(nearest) ? nearest.state : null;
       const room = nearest?.attributes?.room;
 
@@ -348,9 +346,7 @@
         const heard = inRange.attributes?.last_heard || (okVal(lastSeenEnt) && lastSeenEnt.state);
         status = whereHtml({ away: true, room, since: heard ? when(hass, heard) : "" });
       } else if (inRange?.state === "on") {
-        // last_heard moves at most every 30 seconds while in range, so allow for that.
-        const fresh = seenIso && now - new Date(seenIso).getTime() < 90000;
-        const a = fresh ? "just now" : ago(seenIso, now) || "recently";
+        const a = ago(seenIso, now) || "recently";
         status = whereHtml({ room, receiver: proxy, heard: a });
       } else if (inRange?.state === "unavailable") {
         status = "Not available right now. Check the tag under Settings, Devices and services";

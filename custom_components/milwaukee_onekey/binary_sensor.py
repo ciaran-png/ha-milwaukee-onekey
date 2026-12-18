@@ -1,7 +1,6 @@
 """Binary sensors for Milwaukee ONE-KEY BLE tracking tags."""
 from __future__ import annotations
 
-import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -18,8 +17,6 @@ from . import MilwaukeeOneKeyConfigEntry
 from .coordinator import MilwaukeeOneKeyCoordinator
 from .entity import MilwaukeeOneKeyEntity
 from .models import OneKeyTagState
-
-LAST_HEARD_STEP = dt.timedelta(seconds=30)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,7 +81,6 @@ class MilwaukeeOneKeyBinarySensor(MilwaukeeOneKeyEntity, BinarySensorEntity):
         self.entity_description = desc
 
     _unrecorded_attributes = frozenset({"last_heard"})
-    _last_heard: dt.datetime | None = None
 
     @property
     def is_on(self) -> bool | None:
@@ -92,25 +88,16 @@ class MilwaukeeOneKeyBinarySensor(MilwaukeeOneKeyEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, str] | None:
-        """When the tag was last heard, for the card. Kept out of history.
+        """When an away tag was last heard, for the card. Kept out of history.
 
-        A moving tag is heard every few seconds. Moving this value on every
-        advert would write a state row each time, so while the tag is in range
-        it only moves every 30 seconds. When the tag goes away the exact time is
-        shown, since the state changes then anyway.
+        Only shown while the tag is away. It is set in the same write that
+        turns the state off and does not move until the tag is heard again,
+        so it never causes a state write of its own. While the tag is in
+        range there is no attribute, so adverts do not write state rows.
         """
         if self.entity_description.key != "in_range":
             return None
         state = self.coordinator.state
-        seen = state.last_seen
-        if seen is None:
+        if state.in_range or state.last_seen is None:
             return None
-        shown = self._last_heard
-        if (
-            not state.in_range
-            or shown is None
-            or seen < shown
-            or seen - shown >= LAST_HEARD_STEP
-        ):
-            self._last_heard = shown = seen
-        return {"last_heard": shown.isoformat()}
+        return {"last_heard": state.last_seen.isoformat()}

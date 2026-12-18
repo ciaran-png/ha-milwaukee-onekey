@@ -45,15 +45,10 @@ async def _entry(hass, options=None, data_key=None):
 
 
 async def _open(hass, entry, flow_kind):
-    if flow_kind == "options":
-        manager = hass.config_entries.options
-        result = await manager.async_init(entry.entry_id)
-    else:
-        manager = hass.config_entries.flow
-        result = await manager.async_init(
-            DOMAIN,
-            context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
-        )
+    # Settings live only in the options flow; there is no reconfigure step.
+    assert flow_kind == "options"
+    manager = hass.config_entries.options
+    result = await manager.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     return manager, result
 
@@ -80,14 +75,10 @@ def _field_names(result) -> list[str]:
 
 
 def _finish(flow_kind, result) -> None:
-    if flow_kind == "options":
-        assert result["type"] is FlowResultType.CREATE_ENTRY
-    else:
-        assert result["type"] is FlowResultType.ABORT
-        assert result["reason"] == "reconfigure_successful"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_saved_key_is_never_sent_to_the_browser(hass, caplog, flow_kind) -> None:
     caplog.set_level(logging.DEBUG)
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": SAVED})
@@ -122,7 +113,7 @@ async def test_saved_key_is_never_sent_to_the_browser(hass, caplog, flow_kind) -
         assert secret.upper() not in caplog.text
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 @pytest.mark.parametrize("empty", [None, "", "   "])
 async def test_empty_save_keeps_the_saved_key(hass, flow_kind, empty) -> None:
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": SAVED})
@@ -139,7 +130,7 @@ async def test_empty_save_keeps_the_saved_key(hass, flow_kind, empty) -> None:
     }
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_empty_save_keeps_a_key_from_an_old_entry(hass, flow_kind) -> None:
     """An entry that kept its key in data, as the coordinator still reads it."""
     entry = await _entry(hass, {"presence_timeout": 600}, data_key=SAVED)
@@ -151,7 +142,7 @@ async def test_empty_save_keeps_a_key_from_an_old_entry(hass, flow_kind) -> None
     assert entry.options["owner_key"] == SAVED
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_new_key_replaces_the_saved_key(hass, caplog, flow_kind) -> None:
     caplog.set_level(logging.DEBUG)
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": SAVED})
@@ -173,7 +164,7 @@ async def test_new_key_replaces_the_saved_key(hass, caplog, flow_kind) -> None:
     _assert_never_shown(result, SAVED, NEW)
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_forget_removes_the_saved_key(hass, flow_kind) -> None:
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": SAVED})
     manager, result = await _open(hass, entry, flow_kind)
@@ -189,7 +180,7 @@ async def test_forget_removes_the_saved_key(hass, flow_kind) -> None:
     assert "forget_owner_key" not in _field_names(result)
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_forget_wins_over_a_typed_key(hass, flow_kind) -> None:
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": SAVED})
     manager, result = await _open(hass, entry, flow_kind)
@@ -201,7 +192,7 @@ async def test_forget_wins_over_a_typed_key(hass, flow_kind) -> None:
     assert entry.options["owner_key"] == ""
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_forget_removes_a_key_from_an_old_entry(hass, flow_kind) -> None:
     entry = await _entry(hass, {}, data_key=SAVED)
     manager, result = await _open(hass, entry, flow_kind)
@@ -213,7 +204,7 @@ async def test_forget_removes_a_key_from_an_old_entry(hass, flow_kind) -> None:
     assert entry.options["owner_key"] == ""
 
 
-@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+@pytest.mark.parametrize("flow_kind", ["options"])
 async def test_no_key_saved_means_no_forget_switch(hass, flow_kind) -> None:
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": ""})
     manager, result = await _open(hass, entry, flow_kind)

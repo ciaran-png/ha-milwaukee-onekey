@@ -12,6 +12,7 @@ pytest.importorskip("homeassistant")
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
@@ -149,47 +150,57 @@ async def test_unload(hass, fake_bt) -> None:
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
-async def test_reconfigure_applies_in_place_without_reload(hass, fake_bt, caplog) -> None:
+async def test_options_apply_in_place_without_reload(hass, fake_bt, caplog) -> None:
     entry = await _setup(hass, fake_bt, {"presence_timeout": 600, "owner_key": ""})
     coordinator = entry.runtime_data
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
-    )
-    result = await hass.config_entries.flow.async_configure(
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"presence_timeout": 900}
     )
     await hass.async_block_till_done()
-    assert result["reason"] == "reconfigure_successful"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.runtime_data is coordinator
     assert coordinator.presence_timeout_s == 900
     assert "update listener" not in caplog.text
 
 
-async def test_last_heard_moves_every_30_seconds_while_in_range(hass, fake_bt) -> None:
+async def test_in_range_adverts_write_no_state_rows(hass, fake_bt) -> None:
+    """While in range nothing on In Bluetooth Range moves, so adverts write no rows."""
     import datetime as dt
+
+    from homeassistant.const import EVENT_STATE_CHANGED
 
     entry = await _setup(hass, fake_bt)
     coordinator = entry.runtime_data
     reg = er.async_get(hass)
     in_range_id = reg.async_get_entity_id("binary_sensor", DOMAIN, f"{TAG_ADDRESS}_in_range")
-    first = hass.states.get(in_range_id).attributes["last_heard"]
+    assert "last_heard" not in hass.states.get(in_range_id).attributes
+    changes = []
+    hass.bus.async_listen(
+        EVENT_STATE_CHANGED,
+        lambda event: changes.append(event)
+        if event.data["entity_id"] == in_range_id
+        else None,
+    )
     base = coordinator.state.last_seen
-    coordinator.state.last_seen = base + dt.timedelta(seconds=20)
-    coordinator.async_update_listeners()
-    assert hass.states.get(in_range_id).attributes["last_heard"] == first
-    coordinator.state.last_seen = base + dt.timedelta(seconds=61)
-    coordinator.async_update_listeners()
-    assert hass.states.get(in_range_id).attributes["last_heard"] == (
-        base + dt.timedelta(seconds=61)
-    ).isoformat()
-    # Going away shows the exact time.
-    coordinator.state.last_seen = base + dt.timedelta(seconds=70)
+    for seconds in (20, 61, 125, 300):
+        coordinator.state.last_seen = base + dt.timedelta(seconds=seconds)
+        coordinator.async_update_listeners()
+        await hass.async_block_till_done()
+    assert changes == []
+    # Going away shows the exact time, in the same write as the state change.
+    coordinator.state.last_seen = base + dt.timedelta(seconds=310)
     coordinator.state.in_range = False
     coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert len(changes) == 1
     state = hass.states.get(in_range_id)
     assert state.state == "off"
-    assert state.attributes["last_heard"] == (base + dt.timedelta(seconds=70)).isoformat()
+    assert state.attributes["last_heard"] == (base + dt.timedelta(seconds=310)).isoformat()
+    # Nothing more is written while it stays away.
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert len(changes) == 1
 
 
 async def test_sync_says_when_the_owner_key_is_refused(hass, fake_bt) -> None:

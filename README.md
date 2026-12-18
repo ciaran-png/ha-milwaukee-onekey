@@ -42,8 +42,8 @@ Good to know:
 - You need a Bluetooth adapter or an ESPHome Bluetooth proxy. If there is none, setup says so and links to the Bluetooth setup.
 - No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**. Home Assistant listens for up to 90 seconds. The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them, so it can take a minute to be heard. Tags you already added are not listed.
 - A brand-new tag must be activated once in the Milwaukee ONE-KEY app. After that the app and account are not needed.
-- **Find it** rings the tag. It connects at once when an adapter or proxy that can connect heard the tag in the last 2 minutes; otherwise it waits up to a minute for one to, and gives up after 45 seconds of trying to connect. The card shows when it is waiting, ringing, or could not reach the tag, and says why. What limits it: a proxy that can only listen cannot ring the tag, and a weak link to a far proxy can take several tries (one connection took 7.7 s and another 19.5 s on 12/17/2026).
-- Settings (open the device's **Configure**, or **Reconfigure** from its menu): how long before the tag counts as away (default 600 seconds), an optional owner key, and how often to check for movement when the key is set.
+- **Find it** rings the tag. It connects at once when an adapter or proxy that can connect heard the tag in the last 2 minutes; otherwise it waits up to a minute for one to, then keeps trying to connect for up to another minute before it gives up. The card shows when it is waiting, ringing, or could not reach the tag, and says why. What limits it: a proxy that can only listen cannot ring the tag, and a weak link to a far proxy can take several tries (one connection took 7.7 s and another 19.5 s on 12/17/2026).
+- Settings (open the tag's entry under **Settings > Devices and services > Milwaukee ONE-KEY** and choose **Configure**): how long before the tag counts as away (default 600 seconds), an optional owner key, and how often to check for movement when the key is set.
 
 ### Motion and the owner key
 
@@ -59,7 +59,7 @@ With the owner key, Home Assistant reads the tag's own motion counter:
 
 ### Dashboard card
 
-The integration ships its own card, so there is nothing else to install. When a tag is set up, it adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag and added again as soon as Home Assistant finds a tag). If your resources are set in YAML, it loads the card another way instead.
+The integration ships its own card, so there is nothing else to install. When you add your first tag, it adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag). A tag that is only discovered, ignored or not added changes nothing there. If your resources are set in YAML, it loads the card another way instead.
 
 If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard and choose **Edit**, then **Add card**. It opens on **By entity**: pick any of the tag's sensors, then scroll the cards on the right past **Suggestions** to **ONE-KEY tag** under **Community**, and choose it. Or choose **By card** and search for **ONE-KEY**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
 
@@ -70,7 +70,7 @@ find_tone: "1"      # 1, 2 or 3
 layout: full        # or compact
 ```
 
-**When to refresh.** A browser tab reads the card list once, the first time it shows a dashboard. If the tab showed a dashboard (or was opened at the main address, which starts on one) before the tag was set up, refresh it once. A tab that stayed in Settings until setup finished needs no refresh. With resources set in YAML, a tab opened before Home Assistant first found the tag needs one refresh. "Configuration error" where the card should be means that tab needs the refresh; in the phone app, close the app fully and open it again.
+**When to refresh.** A browser tab reads the card list once, the first time it shows a dashboard. If the tab showed a dashboard (or was opened at the main address, which starts on one) before the tag was set up, refresh it once. A tab that stayed in Settings until setup finished needs no refresh. With resources set in YAML, a tab opened before the tag was set up needs one refresh. "Configuration error" where the card should be means that tab needs the refresh; in the phone app, close the app fully and open it again.
 
 Give each Bluetooth proxy and adapter a room under Settings, Devices and services, so the card can say which room the tag is in.
 
@@ -106,12 +106,14 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 
 Motion comes from a check every so often (30 minutes by default), so this tells you the case moved since the last check, not the moment it moved. Set **Check for movement every** lower for a faster alert, at some cost to the coin cell.
 
+A tag added as **ONE-KEY tag 4F2A** gets entity ids such as `binary_sensor.one_key_tag_4f2a_motion`. Replace `4f2a` below with your tag's, or pick the entities in the automation editor. Replace `notify.mobile_app_your_phone` with your phone's notify action.
+
 ```yaml
 automation:
   - alias: "Shop security: alert when the tagged tool case moved overnight"
     triggers:
       - trigger: state
-        entity_id: binary_sensor.milwaukee_one_key_tag_motion
+        entity_id: binary_sensor.one_key_tag_4f2a_motion
         from: "off"
         to: "on"
     conditions:
@@ -119,13 +121,13 @@ automation:
         after: "22:00:00"
         before: "06:00:00"
     actions:
-      - action: notify.mobile_app
+      - action: notify.mobile_app_your_phone
         data:
           title: "Tool case moved"
           message: >-
             The tool case moved since the last check. Last heard near
-            {{ states('sensor.milwaukee_one_key_tag_nearest_scanner') }}
-            (battery {{ states('sensor.milwaukee_one_key_tag_battery') }}%).
+            {{ states('sensor.one_key_tag_4f2a_nearest_scanner') }}
+            (battery {{ states('sensor.one_key_tag_4f2a_battery') }}%).
 ```
 
 ---

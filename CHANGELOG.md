@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6, 2026-12-17
+
+- The card is added to **Settings > Dashboards > Resources** only once a tag is set up. Before, it was added as soon as Home Assistant discovered a tag or the Add integration dialog opened, so a tag that was ignored, not a ONE-KEY tag, or never added left the resource behind.
+- Settings now open only from **Configure**. The **Reconfigure** step showed the same form and saved the same options, so it is removed. Nothing saved changes.
+- **In Bluetooth Range** no longer writes a state row about every 30 seconds while the tag is in range. Its `last_heard` attribute is now there only while the tag is away, where it changes together with the state. While the tag is in range, the card says when it was heard if **Last Seen** is enabled, and "recently" otherwise.
+- README: Find it keeps trying to connect for up to a minute, not 45 seconds. The example automation uses the entity ids a new tag gets and a real notify action.
+
 ## 0.2.5, 2026-12-17
 
 - The message when a tag does not accept the owner key said to check the key or clear it in Configure. The key is no longer shown and an empty field keeps it, so it now says to type the key again or turn on **Forget the saved owner key**.

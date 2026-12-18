@@ -39,9 +39,10 @@ def _file_hash(path: Path) -> str:
 async def async_register_card(hass: HomeAssistant) -> None:
     """Serve the card and make sure dashboards load it.
 
-    Safe to call often: from async_setup, from the first step of every setup
-    dialog and from each entry. Storage resource mode gets one resource entry;
-    YAML resource mode, or any failure, falls back to the extra module hook.
+    Safe to call often: from async_setup and from each entry, so only once a
+    tag is set up, never while a setup dialog is still open. Storage resource
+    mode gets one resource entry; YAML resource mode, or any failure, falls
+    back to the extra module hook.
     """
     lock: asyncio.Lock = hass.data.setdefault(_LOCK, asyncio.Lock())
     async with lock:

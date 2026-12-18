@@ -25,22 +25,6 @@
         "data_description": {
           "address": "To tell tags apart, hold one close to a Bluetooth adapter or proxy. The closest tag is listed first."
         }
-      },
-      "reconfigure": {
-        "title": "Change settings for {name}",
-        "description": "Most people never need to change these.",
-        "data": {
-          "presence_timeout": "Count as away after",
-          "owner_key": "Owner key (optional)",
-          "forget_owner_key": "Forget the saved owner key",
-          "motion_check_minutes": "Check for movement every"
-        },
-        "data_description": {
-          "presence_timeout": "The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them. Use 180 seconds or more.",
-          "owner_key": "Most people never need this. With it, Home Assistant reads the tag's own motion counter and shows when the tag moved. Without it there is no motion. A saved key is never shown, so this field always starts empty. Leave it empty to keep the saved key, or type a new key to replace it.",
-          "forget_owner_key": "A key is saved for this tag. It is not shown. Turn this on and save to remove it. Motion, Last Motion and Motion Events are then removed, and anything typed in Owner key is ignored.",
-          "motion_check_minutes": "Only used with the owner key. Each check is a short connection to the tag, which uses a little of its sealed battery. 0 turns checks off. Sync Tag Status also checks."
-        }
       }
     },
     "progress": {
@@ -56,11 +40,7 @@
       "already_in_progress": "This tag is already being set up in another window.",
       "no_devices_found": "No new ONE-KEY tags heard. Tags you already added are not listed. Bring the tag close to a Bluetooth adapter or proxy, then try again.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy yet. Add one, then try again. [Set up Bluetooth]({url})",
-      "not_supported": "This Bluetooth device is not a Milwaukee ONE-KEY tracking tag.",
-      "reconfigure_successful": "Settings saved."
-    },
-    "error": {
-      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f. To change nothing, leave the field empty."
+      "not_supported": "This Bluetooth device is not a Milwaukee ONE-KEY tracking tag."
     }
   },
   "options": {

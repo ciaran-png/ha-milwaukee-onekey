@@ -46,7 +46,7 @@ from .const import (
     MAX_PRESENCE_TIMEOUT,
     MIN_PRESENCE_TIMEOUT,
 )
-from .frontend import CARD_TYPE, async_register_card
+from .frontend import CARD_TYPE
 from .protocol import decode_onekey_advertisement, parse_owner_key_hex
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,14 +59,6 @@ BLUETOOTH_SETUP_URL = (
 CONF_DASHBOARD = "dashboard"
 # Settings form only, never saved: removes the saved owner key.
 CONF_FORGET_OWNER_KEY = "forget_owner_key"
-
-
-async def _async_load_card(hass: Any) -> None:
-    """Make sure dashboards load the card. Never stops the setup dialog."""
-    try:
-        await async_register_card(hass)
-    except Exception:  # noqa: BLE001
-        _LOGGER.debug("Could not load the card", exc_info=True)
 
 
 def _is_verified_onekey_tag(
@@ -208,8 +200,6 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         self, discovery_info: BluetoothServiceInfoBleak
     ) -> ConfigFlowResult:
         """Handle automatic Bluetooth discovery."""
-        # A tag found at boot starts here before any entry exists, so load the card now.
-        await _async_load_card(self.hass)
         if not _is_verified_onekey_tag(discovery_info):
             return self.async_abort(reason="not_supported")
         await self.async_set_unique_id(discovery_info.address.upper())
@@ -315,8 +305,6 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Add a tag from the Add integration dialog."""
-        if user_input is None:
-            await _async_load_card(self.hass)
         if bluetooth.async_scanner_count(self.hass, connectable=False) == 0:
             return self.async_abort(
                 reason="no_bluetooth",
@@ -414,30 +402,6 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         return self.async_abort(reason="no_devices_found")
-
-    # Reconfigure -----------------------------------------------------------
-
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Change the away time and owner key from the device's menu."""
-        entry = self._get_reconfigure_entry()
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            options, errors = _validate_settings(user_input, _saved_owner_key(entry))
-            if not errors:
-                # The entry's update listener applies new options in place, so
-                # no reload here (a reload would also drop a Find it in progress).
-                self.hass.config_entries.async_update_entry(
-                    entry, options={**entry.options, **options}
-                )
-                return self.async_abort(reason="reconfigure_successful")
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=_form_schema(entry),
-            errors=errors,
-            description_placeholders={"name": entry.title},
-        )
 
 
 class MilwaukeeOneKeyOptionsFlow(OptionsFlow):

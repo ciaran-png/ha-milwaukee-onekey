@@ -177,22 +177,53 @@ async def test_options_keep_old_entries_working(hass) -> None:
     assert defaults["motion_check_minutes"] == 30
 
 
-async def test_reconfigure_updates_settings_not_identity(hass, caplog) -> None:
+async def test_settings_are_options_only_not_reconfigure(hass, caplog) -> None:
+    """Settings are optional, so they live in the options flow and nowhere else."""
+    from custom_components.milwaukee_onekey.config_flow import MilwaukeeOneKeyConfigFlow
+
+    assert not hasattr(MilwaukeeOneKeyConfigFlow, "async_step_reconfigure")
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": ""})
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
-    )
-    assert result["step_id"] == "reconfigure"
-    result = await hass.config_entries.flow.async_configure(
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "init"
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"presence_timeout": 900}
     )
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reconfigure_successful"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["presence_timeout"] == 900
     assert entry.unique_id == TAG_ADDRESS
     assert entry.data == {"address": TAG_ADDRESS, "tag_id_hex": "aabbcc"}
     assert "update listener" not in caplog.text
+
+
+CARD_REGISTERED = "milwaukee_onekey_card_registered"
+
+
+async def test_discovery_never_touches_dashboard_resources(hass, fake_bt) -> None:
+    """A tag that is only discovered, rejected, ignored or not added adds no resource."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_BLUETOOTH},
+        data=make_info(payload=bytes.fromhex("ffff")),
+    )
+    assert result["reason"] == "not_supported"
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_BLUETOOTH}, data=make_info()
+    )
+    assert result["step_id"] == "bluetooth_confirm"
+    fake_bt.scanners = 0
+    result2 = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result2["reason"] == "no_bluetooth"
+    await hass.async_block_till_done()
+    assert CARD_REGISTERED not in hass.data
+    hass.data["test_extra_js"].assert_not_called()
+
+    # Only adding the tag loads the card.
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert CARD_REGISTERED in hass.data
 
 
 async def test_user_only_added_tags_heard_still_listens(hass, fake_bt) -> None:
