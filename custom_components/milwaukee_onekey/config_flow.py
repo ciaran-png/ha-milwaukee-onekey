@@ -29,6 +29,8 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .card_setup import NOT_NOW, async_dashboard_choices, async_finish_card, pick_default
@@ -110,9 +112,13 @@ def _settings_schema(timeout: int, owner_key: str, check_minutes: int) -> vol.Sc
                     mode=NumberSelectorMode.BOX,
                 )
             ),
+            # Masked like a password. The saved key is the suggested value, so a save
+            # that leaves the field alone keeps it.
             vol.Optional(
                 CONF_OWNER_KEY, description={"suggested_value": owner_key}
-            ): TextSelector(),
+            ): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
+            ),
             vol.Required(CONF_MOTION_CHECK_MINUTES, default=check_minutes): NumberSelector(
                 NumberSelectorConfig(
                     min=0,

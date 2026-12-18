@@ -31,12 +31,12 @@
 
 ## Set up
 
-1. Install with HACS: open **HACS**, choose **Custom repositories**, add `https://github.com/ciaran-png/ha-milwaukee-onekey` as an **Integration**, download it, then restart Home Assistant. (Or copy `custom_components/milwaukee_onekey` into `/config/custom_components/` and restart.)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-milwaukee-onekey&category=integration)
+
+1. Install with HACS: open **HACS**, search for **Milwaukee ONE-KEY** (or click the button above), download it, then restart Home Assistant. Once the integration is in the HACS default list, the search finds it. Until then, add `https://github.com/ciaran-png/ha-milwaukee-onekey` under **HACS → ⋮ → Custom repositories** as an **Integration** first. (Or copy `custom_components/milwaukee_onekey` into `/config/custom_components/` and restart.)
 2. Bring the tag near a Bluetooth adapter or proxy. Home Assistant shows it under **Settings > Devices and services > Discovered**.
 3. Choose **Add**, then **Submit**.
 4. Home Assistant offers to put the tag's card on a dashboard. Pick one, or **Not now**. Only dashboards you have edited yourself are offered, so a dashboard Home Assistant builds for you is never changed. The card is added at the end of that dashboard's first view that can hold cards, and nothing else on the dashboard is changed. If the dashboard already has this tag's card, nothing is added. The done screen says which dashboard. Rename the tag or pick an area on the last screen if you like.
-
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-milwaukee-onekey&category=integration)
 
 Good to know:
 - You need a Bluetooth adapter or an ESPHome Bluetooth proxy. If there is none, setup says so and links to the Bluetooth setup.

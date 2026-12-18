@@ -203,3 +203,42 @@ async def test_user_only_added_tags_heard_still_listens(hass, fake_bt) -> None:
     )
     assert result["type"] is FlowResultType.SHOW_PROGRESS
     assert result["step_id"] == "searching"
+
+
+def _owner_key_field(result):
+    for marker, selector in result["data_schema"].schema.items():
+        if str(marker) == "owner_key":
+            return marker, selector
+    raise AssertionError("owner_key is not on the form")
+
+
+@pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
+async def test_owner_key_field_is_a_password_field(hass, caplog, flow_kind) -> None:
+    """The owner key is masked on screen, kept on a save that leaves it alone, and never shown back."""
+    from homeassistant.helpers.selector import TextSelectorType
+
+    entry = await _entry(hass, {"presence_timeout": 600, "owner_key": "0011223344556677"})
+    if flow_kind == "options":
+        manager = hass.config_entries.options
+        result = await manager.async_init(entry.entry_id)
+    else:
+        manager = hass.config_entries.flow
+        result = await manager.async_init(
+            DOMAIN,
+            context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+        )
+    marker, selector = _owner_key_field(result)
+    assert selector.config["type"] == TextSelectorType.PASSWORD
+    assert selector.config["autocomplete"] == "off"
+    # The frontend sends the suggested value back when the field is left alone.
+    assert marker.description == {"suggested_value": "0011223344556677"}
+    assert "0011223344556677" not in repr(result.get("description_placeholders"))
+
+    typed = "typed-owner-key-not-hex"
+    result = await manager.async_configure(
+        result["flow_id"], {"presence_timeout": 600, "owner_key": typed}
+    )
+    assert result["errors"] == {"owner_key": "invalid_owner_key"}
+    assert typed not in repr(result.get("errors")) + repr(result.get("description_placeholders"))
+    assert typed not in caplog.text
+    assert entry.options["owner_key"] == "0011223344556677"

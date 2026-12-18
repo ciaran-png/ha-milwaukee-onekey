@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3, 2026-12-17
+
+- The owner key field in Configure and Reconfigure is now a password field, so the key shows as dots instead of in clear on screen. A save that leaves the field alone still keeps the saved key.
+- The HACS steps in the README now start with searching for the integration in HACS. Adding it as a custom repository is kept for before it is in the HACS default list.
+
 ## 0.2.2, 2026-12-17
 
 Changed after review in the HACS store submission.
