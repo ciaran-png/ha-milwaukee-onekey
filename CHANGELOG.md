@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8, 2026-12-17
+
+- README only, no code change: the sentence on where the owner key comes from now says only what the repo docs record. HACS shows the README of the latest release, so this release carries the corrected text.
+
 ## 0.2.7, 2026-12-17
 
 - Ignoring a tag on the Discovered card no longer adds the card to **Settings > Dashboards > Resources**. Home Assistant up to 2026.11 loads the integration when a tag is ignored, and the card was registered at that point. It is now registered only when a tag is actually added, and removed when you remove the last tag you added. An ignored tag no longer keeps it there.
