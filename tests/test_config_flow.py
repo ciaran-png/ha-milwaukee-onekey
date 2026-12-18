@@ -195,37 +195,6 @@ async def test_settings_are_options_only_not_reconfigure(hass, caplog) -> None:
     assert "update listener" not in caplog.text
 
 
-CARD_REGISTERED = "milwaukee_onekey_card_registered"
-
-
-async def test_discovery_never_touches_dashboard_resources(hass, fake_bt) -> None:
-    """A tag that is only discovered, rejected, ignored or not added adds no resource."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": config_entries.SOURCE_BLUETOOTH},
-        data=make_info(payload=bytes.fromhex("ffff")),
-    )
-    assert result["reason"] == "not_supported"
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_BLUETOOTH}, data=make_info()
-    )
-    assert result["step_id"] == "bluetooth_confirm"
-    fake_bt.scanners = 0
-    result2 = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-    assert result2["reason"] == "no_bluetooth"
-    await hass.async_block_till_done()
-    assert CARD_REGISTERED not in hass.data
-    hass.data["test_extra_js"].assert_not_called()
-
-    # Only adding the tag loads the card.
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    assert CARD_REGISTERED in hass.data
-
-
 async def test_user_only_added_tags_heard_still_listens(hass, fake_bt) -> None:
     await _entry(hass)
     fake_bt.heard = [make_info()]

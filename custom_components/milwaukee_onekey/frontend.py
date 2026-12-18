@@ -39,10 +39,11 @@ def _file_hash(path: Path) -> str:
 async def async_register_card(hass: HomeAssistant) -> None:
     """Serve the card and make sure dashboards load it.
 
-    Safe to call often: from async_setup and from each entry, so only once a
-    tag is set up, never while a setup dialog is still open. Storage resource
-    mode gets one resource entry; YAML resource mode, or any failure, falls
-    back to the extra module hook.
+    Safe to call often: only from each entry's setup, so nothing is written
+    to the dashboard resources until a tag has been added. Never from a setup
+    dialog or from async_setup, which also runs for an ignored tag. Storage
+    resource mode gets one resource entry; YAML resource mode, or any
+    failure, falls back to the extra module hook.
     """
     lock: asyncio.Lock = hass.data.setdefault(_LOCK, asyncio.Lock())
     async with lock:
@@ -81,9 +82,14 @@ async def async_register_card(hass: HomeAssistant) -> None:
 
 
 async def async_unregister_card(hass: HomeAssistant, removed_entry_id: str) -> None:
-    """Remove the card resource when the last tag is removed."""
+    """Remove the card resource when the last tag is removed.
+
+    Ignored tags do not count: they never added the resource.
+    """
     others = [
-        e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != removed_entry_id
+        e
+        for e in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        if e.entry_id != removed_entry_id
     ]
     if not others and hass.data.get(_REGISTERED) != "extra":
         await async_remove_resource(hass, CARD_URL)

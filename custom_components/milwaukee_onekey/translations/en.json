@@ -56,7 +56,7 @@
         },
         "data_description": {
           "presence_timeout": "The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them. Use 180 seconds or more.",
-          "owner_key": "Most people never need this. With it, Home Assistant reads the tag's own motion counter and shows when the tag moved. Without it there is no motion. A saved key is never shown, so this field always starts empty. Leave it empty to keep the saved key, or type a new key to replace it.",
+          "owner_key": "Most people never need this. With it, Home Assistant reads the tag's own motion counter and shows when the tag moved. Without it there is no motion. Home Assistant cannot read the key from the tag; see Motion and the owner key in the README for what is known about where it comes from. A saved key is never shown, so this field always starts empty. Leave it empty to keep the saved key, or type a new key to replace it.",
           "forget_owner_key": "A key is saved for this tag. It is not shown. Turn this on and save to remove it. Motion, Last Motion and Motion Events are then removed, and anything typed in Owner key is ignored.",
           "motion_check_minutes": "Only used with the owner key. Each check is a short connection to the tag, which uses a little of its sealed battery. 0 turns checks off. Sync Tag Status also checks."
         }

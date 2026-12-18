@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7, 2026-12-17
+
+- Ignoring a tag on the Discovered card no longer adds the card to **Settings > Dashboards > Resources**. Home Assistant up to 2026.11 loads the integration when a tag is ignored, and the card was registered at that point. It is now registered only when a tag is actually added, and removed when you remove the last tag you added. An ignored tag no longer keeps it there.
+- If an earlier version left a `/milwaukee_onekey/frontend/milwaukee-tag-card.js` entry in **Settings > Dashboards > Resources** and you have no ONE-KEY tag added, delete that entry there. With a tag added, leave it: it is the card.
+- **Sync Tag Status** is now a diagnostic button instead of a configuration one. It reads the tag and changes no setting.
+- README: says what the repo knows about where the owner key comes from, and the owner key field points to it.
+
 ## 0.2.6, 2026-12-17
 
 - The card is added to **Settings > Dashboards > Resources** only once a tag is set up. Before, it was added as soon as Home Assistant discovered a tag or the Add integration dialog opened, so a tag that was ignored, not a ONE-KEY tag, or never added left the resource behind.

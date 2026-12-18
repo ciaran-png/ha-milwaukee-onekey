@@ -49,6 +49,8 @@ Good to know:
 
 Without the owner key there is no motion data, and the Motion, Last Motion and Motion Events entities are not created. 0.1.0 showed them for everyone, read from advert bytes that turned out not to carry motion; see [CHANGELOG.md](CHANGELOG.md).
 
+Where the key comes from: Home Assistant cannot read it from the tag or from Milwaukee, and this repo documents it only as the tag's own 8-byte key, typed as 16 characters from 0 to 9 and a to f, which is written to register `0x003B` to unlock the tag and travels in the Bluetooth traffic between the Milwaukee ONE-KEY app and the tag ([wire protocol spec](docs/03-WIRE-PROTOCOL-SPEC.md), [bench capture playbook](docs/02-BENCH-CAPTURE-PLAYBOOK.md) Stage 3).
+
 The owner key is set in the tag's settings. Once saved, it is never shown again, not even as dots: the field always starts empty. Leave it empty to keep the saved key, or type a new key to replace it. To remove it, turn on **Forget the saved owner key** (shown only while a key is saved) and save.
 
 With the owner key, Home Assistant reads the tag's own motion counter:
@@ -59,7 +61,7 @@ With the owner key, Home Assistant reads the tag's own motion counter:
 
 ### Dashboard card
 
-The integration ships its own card, so there is nothing else to install. When you add your first tag, it adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed with the last tag). A tag that is only discovered, ignored or not added changes nothing there. If your resources are set in YAML, it loads the card another way instead.
+The integration ships its own card, so there is nothing else to install. When you add your first tag, it adds the card to **Settings > Dashboards > Resources** by itself (one entry, updated on each version, removed when you remove the last tag you added). A tag that is only discovered, ignored or not added changes nothing there, and neither does closing the setup dialog. If your resources are set in YAML, it loads the card another way instead.
 
 If you chose a dashboard during setup, the card is already on it. To add it yourself, open a dashboard and choose **Edit**, then **Add card**. It opens on **By entity**: pick any of the tag's sensors, then scroll the cards on the right past **Suggestions** to **ONE-KEY tag** under **Community**, and choose it. Or choose **By card** and search for **ONE-KEY**. Pick your tag; you can also choose the Find it sound (Tone 1, 2 or 3), a name, and a compact layout. In YAML:
 
@@ -90,7 +92,7 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 | `Ring Tag (Tone 1)` | `button` | `identify` | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 1 (`0x77` / `0x08`) |
 | `Ring Tag (Tone 2)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 2 (`0x77` / `0x01`) |
 | `Ring Tag (Tone 3)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 3 (`0x77` / `0x02`) |
-| `Sync Tag Status` | `button` | config | Enabled | Reads status (`0x7E`) and firmware (`0x7F`), and with the owner key the motion counter; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
+| `Sync Tag Status` | `button` | diagnostic | Enabled | Reads status (`0x7E`) and firmware (`0x7F`), and with the owner key the motion counter; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
 | `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`) |
 | `Activated` | `binary_sensor` | diagnostic | Enabled | `on` when broadcasting the 14-byte activated frame (vs. 5-byte factory frame) |
 | `Last Seen` | `sensor` | `timestamp` | Disabled | Timestamp of the most recent passive BLE packet (disabled by default to spare recorder writes) |

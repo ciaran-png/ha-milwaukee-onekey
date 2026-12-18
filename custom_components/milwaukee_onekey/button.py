@@ -49,7 +49,7 @@ BUTTONS: tuple[OneKeyButtonDescription, ...] = (
         key="sync_telemetry",
         translation_key="sync_telemetry",
         icon="mdi:sync",
-        entity_category=EntityCategory.CONFIG,
+        entity_category=EntityCategory.DIAGNOSTIC,
         press_fn=lambda c: c.async_sync_telemetry(),
     ),
 )

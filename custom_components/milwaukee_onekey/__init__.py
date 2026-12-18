@@ -38,8 +38,12 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Serve the dashboard card. Done once, not per tag."""
-    await async_register_card(hass)
+    """Nothing to set up for the whole integration.
+
+    The card is registered from async_setup_entry, not here: Home Assistant
+    up to 2026.11 also runs async_setup when a discovered tag is ignored, and
+    an ignored tag must not touch the dashboard resources.
+    """
     return True
 
 
@@ -48,7 +52,9 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Milwaukee ONE-KEY from a config entry."""
     try:
-        # Puts the card resource back if the last tag was removed and a new one added in this run.
+        # Serves the card and adds its resource once a tag exists. Safe to
+        # repeat per tag; also puts the resource back if the last tag was
+        # removed and a new one added in this run.
         await async_register_card(hass)
     except Exception:  # noqa: BLE001
         _LOGGER.debug("Could not load the card", exc_info=True)

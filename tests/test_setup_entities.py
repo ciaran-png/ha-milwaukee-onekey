@@ -240,3 +240,15 @@ async def test_away_error_names_the_day_when_not_today(hass, fake_bt) -> None:
     assert err.value.translation_placeholders["last_seen"].startswith(
         f"{expected.strftime('%b')} {expected.day}, "
     )
+
+
+async def test_sync_is_diagnostic_not_config(hass, fake_bt) -> None:
+    """Sync reads the tag and changes no setting, so it is a diagnostic button."""
+    from homeassistant.const import EntityCategory
+
+    entry = await _setup(hass, fake_bt)
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_entity_id("button", DOMAIN, f"{TAG_ADDRESS}_sync_telemetry")
+    assert entity_id is not None
+    assert reg.async_get(entity_id).entity_category is EntityCategory.DIAGNOSTIC
+    assert reg.async_get(entity_id).config_entry_id == entry.entry_id
