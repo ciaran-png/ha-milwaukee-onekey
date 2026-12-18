@@ -153,7 +153,6 @@
     .head .find { width: auto; padding: 0 16px 0 12px; }
     .head .find .label { display: inline; }
   }
-  }
   @container (max-width: 300px) {
     .head > .chip { display: none; }
   }
