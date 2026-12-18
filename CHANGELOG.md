@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5, 2026-12-17
+
+- The message when a tag does not accept the owner key said to check the key or clear it in Configure. The key is no longer shown and an empty field keeps it, so it now says to type the key again or turn on **Forget the saved owner key**.
+- The invalid owner key message now says that an empty field changes nothing.
+
 ## 0.2.4, 2026-12-17
 
 - The saved owner key is no longer sent to the browser. In 0.2.3 the Configure and Reconfigure forms sent it as the owner key field's starting value. It showed as dots, but the field's show button revealed it. Now the field always starts empty.

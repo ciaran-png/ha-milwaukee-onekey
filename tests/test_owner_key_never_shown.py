@@ -152,7 +152,8 @@ async def test_empty_save_keeps_a_key_from_an_old_entry(hass, flow_kind) -> None
 
 
 @pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])
-async def test_new_key_replaces_the_saved_key(hass, flow_kind) -> None:
+async def test_new_key_replaces_the_saved_key(hass, caplog, flow_kind) -> None:
+    caplog.set_level(logging.DEBUG)
     entry = await _entry(hass, {"presence_timeout": 600, "owner_key": SAVED})
     manager, result = await _open(hass, entry, flow_kind)
     result = await manager.async_configure(
@@ -160,8 +161,16 @@ async def test_new_key_replaces_the_saved_key(hass, flow_kind) -> None:
         {"presence_timeout": 600, "owner_key": f" {NEW} ", "forget_owner_key": False},
     )
     _finish(flow_kind, result)
+    await hass.async_block_till_done()
     assert entry.options["owner_key"] == NEW
     assert "forget_owner_key" not in entry.options
+    for secret in (SAVED, NEW):
+        assert secret not in _sent_to_browser(result)
+        assert secret not in caplog.text
+
+    # The next form shows neither key.
+    manager, result = await _open(hass, entry, flow_kind)
+    _assert_never_shown(result, SAVED, NEW)
 
 
 @pytest.mark.parametrize("flow_kind", ["options", "reconfigure"])

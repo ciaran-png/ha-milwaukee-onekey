@@ -60,7 +60,7 @@
       "reconfigure_successful": "Settings saved."
     },
     "error": {
-      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f, or leave it empty."
+      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f. To change nothing, leave the field empty."
     }
   },
   "options": {
@@ -83,7 +83,7 @@
       }
     },
     "error": {
-      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f, or leave it empty."
+      "invalid_owner_key": "The owner key is 16 characters from 0 to 9 and a to f. To change nothing, leave the field empty."
     }
   },
   "entity": {
@@ -172,7 +172,7 @@
       "message": "{name} is already playing a sound. Try again when it stops."
     },
     "owner_key_rejected": {
-      "message": "{name} did not accept the owner key, so its motion counter was not read. Open Configure for this tag and check the key, or clear it."
+      "message": "{name} did not accept the owner key, so its motion counter was not read. Open Configure for this tag and type the key again, or turn on Forget the saved owner key."
     },
     "motion_not_read": {
       "message": "{name} answered, but its motion counter could not be read, so nothing was updated. Try again in a minute."
