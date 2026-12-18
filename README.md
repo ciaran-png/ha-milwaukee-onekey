@@ -49,7 +49,7 @@ Good to know:
 
 Without the owner key there is no motion data, and the Motion, Last Motion and Motion Events entities are not created. 0.1.0 showed them for everyone, read from advert bytes that turned out not to carry motion; see [CHANGELOG.md](CHANGELOG.md).
 
-Where the key comes from: Home Assistant cannot read it from the tag or from Milwaukee, and this repo documents it only as the tag's own 8-byte key, typed as 16 characters from 0 to 9 and a to f, which is written to register `0x003B` to unlock the tag and travels in the Bluetooth traffic between the Milwaukee ONE-KEY app and the tag ([wire protocol spec](docs/03-WIRE-PROTOCOL-SPEC.md), [bench capture playbook](docs/02-BENCH-CAPTURE-PLAYBOOK.md) Stage 3).
+Where the key comes from: the repo documents it only as the tag's own 8-byte key, typed as 16 characters from 0 to 9 and a to f, that is written to register `0x003B` to unlock the tag and cannot be read back ([wire protocol spec](docs/03-WIRE-PROTOCOL-SPEC.md)); the docs give no steps for getting it, and Home Assistant cannot read it from the tag.
 
 The owner key is set in the tag's settings. Once saved, it is never shown again, not even as dots: the field always starts empty. Leave it empty to keep the saved key, or type a new key to replace it. To remove it, turn on **Forget the saved owner key** (shown only while a key is saved) and save.
 
