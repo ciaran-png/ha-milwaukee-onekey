@@ -63,6 +63,7 @@ class FakeTag:
         self.key_ok = key_ok
         self.sent = 0
         self.counter_reads = 0
+        self.commands: list[bytes] = []
         self.is_connected = True
         self._cb = None
 
@@ -88,6 +89,7 @@ class FakeTag:
 
     async def write_gatt_char(self, _uuid, data: bytes, response: bool = False) -> None:
         self.sent += 1
+        self.commands.append(bytes(data))
         cmd, seq, ln = data[0], data[1], data[2]
         body = data[3 : 3 + ln]
         if cmd == 0x01 and body[:2] == b"\xa0\x56":
@@ -209,6 +211,11 @@ def _connect(tag):
     )
 
 
+def _clock_writes(tag: FakeTag) -> list[bytes]:
+    """Writes to register 0x0037: command 0x01, the register, four bytes of time."""
+    return [c for c in tag.commands if c[0] == 0x01 and c[2] == 6 and c[3:5] == b"\x00\x37"]
+
+
 async def test_sync_retries_the_counter_read_like_the_real_tag(hass, fake_bt) -> None:
     """Every second command unanswered: 0.1.0 reported success without the count."""
     entry = await _setup(hass, fake_bt, {"owner_key": KEY})
@@ -233,6 +240,50 @@ async def test_sync_never_says_done_when_the_counter_was_not_read(hass, fake_bt)
     assert err.value.translation_key == "motion_not_read"
     assert tag.counter_reads == 3
     assert coord.state.motion_count is None
+    # No counter, no clock write.
+    assert not _clock_writes(tag)
+
+
+async def test_sync_with_the_owner_key_sets_the_tags_clock(hass, fake_bt) -> None:
+    """Once the counter is read, Sync writes the current time to register 0x0037."""
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    tag = FakeTag(counter=99, drop_every_second=False)
+    a, b = _connect(tag)
+    before = int(time.time())
+    with a, b:
+        await entry.runtime_data.async_sync_telemetry()
+    writes = _clock_writes(tag)
+    assert len(writes) == 1
+    sent_time = struct.unpack(">I", writes[0][5:9])[0]
+    assert before <= sent_time <= int(time.time())
+    # In the owner-key session: after the counter read, before the session closes.
+    registers = [c[3:5] for c in tag.commands if c[0] == 0x01]
+    assert registers == [b"\x00\x3b", b"\xa0\x56", b"\x00\x37", b"\x00\x3b"]
+
+
+async def test_sync_without_the_owner_key_only_reads(hass, fake_bt) -> None:
+    """No owner key: status and firmware reads, and no register command at all."""
+    entry = await _setup(hass, fake_bt)
+    tag = FakeTag(drop_every_second=False)
+    a, b = _connect(tag)
+    with a, b:
+        await entry.runtime_data.async_sync_telemetry()
+    assert [c[0] for c in tag.commands] == [0x7E, 0x7F]
+
+
+async def test_movement_check_never_sets_the_clock(hass, fake_bt) -> None:
+    """A timed check opens the session, reads the counter and closes. Nothing else."""
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY, "motion_check_minutes": 30})
+    coord = entry.runtime_data
+    tag = FakeTag(counter=99, drop_every_second=False)
+    a, b = _connect(tag)
+    with a, b:
+        coord._next_check_mono = 0
+        coord._maybe_start_motion_check()
+        await coord._check_task
+    assert coord.state.motion_count == 99
+    assert not _clock_writes(tag)
+    assert [c[3:5] for c in tag.commands] == [b"\x00\x3b", b"\xa0\x56", b"\x00\x3b"]
 
 
 async def test_sync_with_a_wrong_key_says_so(hass, fake_bt) -> None:

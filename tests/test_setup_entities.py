@@ -243,7 +243,7 @@ async def test_away_error_names_the_day_when_not_today(hass, fake_bt) -> None:
 
 
 async def test_sync_is_diagnostic_not_config(hass, fake_bt) -> None:
-    """Sync reads the tag and changes no setting, so it is a diagnostic button."""
+    """Sync reads the tag (and with the owner key sets its clock), so it is a diagnostic button."""
     from homeassistant.const import EntityCategory
 
     entry = await _setup(hass, fake_bt)

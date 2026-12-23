@@ -55,6 +55,7 @@ The owner key is set in the tag's settings. Once saved, it is never shown again,
 
 With the owner key, Home Assistant reads the tag's own motion counter:
 - **Check for movement every** (default 30 minutes, 0 turns it off). Each check is one short connection, which uses a little of the sealed coin cell, so do not set it very low. **Sync Tag Status** also checks.
+- **Sync Tag Status** with the owner key also sets the tag's clock (register `0x0037`) to Home Assistant's current time, after it has read the counter. The timed checks do not set the clock, and Sync without the owner key only reads.
 - **Motion Events** is the tag's own number. **Last Motion** is the time of the check that noticed the number went up, not the moment the tag moved, which can be up to one interval earlier. **Motion** turns on for 2 minutes after such a check.
 - The first check after setup, or after updating from 0.1.0, only records the number. After a restart the last number is kept, so movement while Home Assistant was off is noticed at the next check. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
 - Checks are skipped quietly when the tag is out of range, while Find it or Sync runs, and for longer after a failed check.
@@ -92,7 +93,7 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 | `Ring Tag (Tone 1)` | `button` | `identify` | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 1 (`0x77` / `0x08`) |
 | `Ring Tag (Tone 2)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 2 (`0x77` / `0x01`) |
 | `Ring Tag (Tone 3)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 3 (`0x77` / `0x02`) |
-| `Sync Tag Status` | `button` | diagnostic | Enabled | Reads status (`0x7E`) and firmware (`0x7F`), and with the owner key the motion counter; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
+| `Sync Tag Status` | `button` | diagnostic | Enabled | Reads status (`0x7E`) and firmware (`0x7F`). With the owner key it also reads the motion counter and then sets the tag's clock (register `0x0037`) to the current time; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
 | `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`) |
 | `Activated` | `binary_sensor` | diagnostic | Enabled | `on` when broadcasting the 14-byte activated frame (vs. 5-byte factory frame) |
 | `Last Seen` | `sensor` | `timestamp` | Disabled | Timestamp of the most recent passive BLE packet (disabled by default to spare recorder writes) |

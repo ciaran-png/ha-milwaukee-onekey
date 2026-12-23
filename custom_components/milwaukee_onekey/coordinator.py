@@ -795,6 +795,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         Sets self._keyed_result to ok, rejected or no_reply. Every read is
         retried with a new sequence number after a short pause, because a
         second read sent soon after the first got no reply on the real tag.
+        With write_rtc (Sync, not a movement check) and the counter read,
+        the current time is then written to the tag's clock, register 0x0037.
         """
         assert self._owner_key is not None
         s_open = next_seq()
@@ -845,7 +847,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
     async def async_sync_telemetry(self) -> None:
         """Read status and firmware, and with the owner key the motion counter.
 
-        With a key set, Sync only reports success when the counter was read.
+        With a key set, Sync only reports success when the counter was read,
+        and it sets the tag's clock (register 0x0037) once it has read it.
         """
         self._owner_key_rejected = False
         await self._run_short_gatt_session(tone=None)

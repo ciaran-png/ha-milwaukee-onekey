@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Wording only, nothing behaves differently: with the owner key, **Sync Tag Status** also sets the tag's clock (register `0x0037`) to the current time once it has read the motion counter. Sync has set the clock with the owner key since 0.1.0, but the README did not mention it and the 0.2.7 entry said Sync changes no setting. Both are corrected. The timed movement checks do not set the clock, and Sync without the owner key only reads.
+
 ## 0.2.8, 2026-12-17
 
 - README only, no code change: the sentence on where the owner key comes from now says only what the repo docs record. HACS shows the README of the latest release, so this release carries the corrected text.
@@ -8,7 +12,7 @@
 
 - Ignoring a tag on the Discovered card no longer adds the card to **Settings > Dashboards > Resources**. Home Assistant up to 2026.11 loads the integration when a tag is ignored, and the card was registered at that point. It is now registered only when a tag is actually added, and removed when you remove the last tag you added. An ignored tag no longer keeps it there.
 - If an earlier version left a `/milwaukee_onekey/frontend/milwaukee-tag-card.js` entry in **Settings > Dashboards > Resources** and you have no ONE-KEY tag added, delete that entry there. With a tag added, leave it: it is the card.
-- **Sync Tag Status** is now a diagnostic button instead of a configuration one. It reads the tag and changes no setting.
+- **Sync Tag Status** is now a diagnostic button instead of a configuration one. It reads the tag; with the owner key it also sets the tag's clock.
 - README: says what the repo knows about where the owner key comes from, and the owner key field points to it.
 
 ## 0.2.6, 2026-12-17
