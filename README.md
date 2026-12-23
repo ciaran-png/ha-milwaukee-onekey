@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>100% local Bluetooth Low Energy integration for the Milwaukee ONE-KEY™ Bluetooth® Tracking Tag (<code>48-21-2301</code> / <code>48-21-2302</code>)</b><br>
-  <sub>Zero cloud · Zero GPS location surveillance · Zero password required · Works directly over Home Assistant Bluetooth & ESPHome BLE Proxies</sub>
+  <sub>No cloud · No location services needed · No password required · Works directly over Home Assistant Bluetooth & ESPHome BLE Proxies</sub>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 - **First local Home Assistant integration & wire-protocol spec for Milwaukee ONE-KEY (`48-21-2301`):** Decodes Milwaukee's `0x0165` (`357`) and byte-swapped `0x6501` (`25857`) passive BLE advertisements and `0xFDF5` / `80c7b47e-0d04-44d9-9fa7-245e83c4fc66` GATT command pipe directly on your LAN.
 - **Zero password, zero cloud account, and zero GPS required:**
-  - The official mobile app withholds coin-cell battery and status updates unless cloud Location Services are enabled.
+  - Battery and status are read over local Bluetooth. Nothing here depends on a phone, an account or Location Services.
   - **`milwaukee_onekey`** decodes **Coin-Cell Battery %**, **Nearest BLE Scanner / Room Proxy** and **BLE RSSI**, and triggers **all 3 built-in Speaker Ring Tones (`Tone 1`, `Tone 2`, `Tone 3`)** completely locally with **no owner key or cloud token required**.
   - With the optional owner key it also reads the tag's own **motion counter** (register `0xA056`) on a timer you choose, for **Motion**, **Last Motion** and **Motion Events**. See [Motion and the owner key](#motion-and-the-owner-key).
 - **Engineered for the sealed 3-year coin cell (`CR3032`):**
@@ -155,5 +155,5 @@ python3 scripts/audit_no_secrets.py
 
 Released under the [MIT License](LICENSE).
 
-- **Interoperability Notice (17 U.S.C. § 1201(f)):** Independent clean-room implementation created solely to enable local interoperability between user-owned hardware and Home Assistant. Contains zero proprietary vendor SDK code, firmware binaries, or cryptographic keys.
+- **Interoperability Notice (17 U.S.C. § 1201(f)):** Independent implementation created solely to enable local interoperability between user-owned hardware and Home Assistant. Contains no vendor source code, SDK code, firmware binaries, or cryptographic keys.
 - **Trademarks:** *Milwaukee®*, *ONE-KEY™*, and *TICK™* are trademarks of Milwaukee Electric Tool Corporation. This project is an independent community integration and is not affiliated with, endorsed by, or sponsored by Milwaukee Electric Tool Corporation.
