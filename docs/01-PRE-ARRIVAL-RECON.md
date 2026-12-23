@@ -56,7 +56,7 @@ Retailers carry the current-generation **ONE-KEY™ Bluetooth® Tracking Tag** (
 - **Company Identifier:** **`0x0165`** (`357` decimal) — *Milwaukee Tool (formerly Milwaukee Electric Tools)*.
   - **CRITICAL ENDIANNESS QUIRK:** At least one firmware generation writes `0x0165` **big-endian (`01 65`)** in the AD type `0xFF` header instead of Bluetooth-standard little-endian (`65 01`).
   - As a result, standard BLE stacks (`bleak`, BlueZ, CoreBluetooth, ESPHome, Home Assistant) parse big-endian tags under `manufacturer_id = 0x6501` (**`25857` decimal**) and little-endian tags under `manufacturer_id = 0x0165` (**`357` decimal**)!
-  - Both byte orders exist in the wild (confirmed across two independent BlueZ captures and verified in `com.milwaukeetool.mymilwaukee`, which checks `0x6501` first and falls back to `0x0165`). **Every scanner and Home Assistant `manifest.json` matcher must match both `357` and `25857`!**
+  - Both byte orders have been observed in two independent public BlueZ captures. **Every scanner and Home Assistant `manifest.json` matcher must match both `357` and `25857`!**
 - **Primary 128-bit Service UUID (Tracking Tags):**
   **`a3e68a83-4c4d-4778-bd0a-829fb434a7a1`**
   *(On the wire in AD type `0x07`, little-endian: `a1 a7 34 b4 9f 82 0a bd 78 47 4d 4c 83 8a e6 a3`.)*
