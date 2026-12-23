@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Wording only, nothing behaves differently: with the owner key, **Sync Tag Status** also sets the tag's clock (register `0x0037`) to the current time once it has read the motion counter. Sync has set the clock with the owner key since 0.1.0, but the README did not mention it and the 0.2.7 entry said Sync changes no setting. Both are corrected. The timed movement checks do not set the clock, and Sync without the owner key only reads.
+- README: new **What is verified** section. It lists what was checked on the one tested tag (`48-21-2301`, firmware `2.2.2.0`), what was not, and the known limits. The first highlight no longer calls this the first such integration, which cannot be checked.
 
 ## 0.2.8, 2026-12-17
 

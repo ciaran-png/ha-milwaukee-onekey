@@ -18,7 +18,7 @@
 
 ## Highlights
 
-- **First local Home Assistant integration & wire-protocol spec for Milwaukee ONE-KEY (`48-21-2301`):** Decodes Milwaukee's `0x0165` (`357`) and byte-swapped `0x6501` (`25857`) passive BLE advertisements and `0xFDF5` / `80c7b47e-0d04-44d9-9fa7-245e83c4fc66` GATT command pipe directly on your LAN.
+- **Local Home Assistant integration & wire-protocol spec for Milwaukee ONE-KEY (`48-21-2301`):** Decodes Milwaukee's `0x0165` (`357`) and byte-swapped `0x6501` (`25857`) passive BLE advertisements and `0xFDF5` / `80c7b47e-0d04-44d9-9fa7-245e83c4fc66` GATT command pipe directly on your LAN.
 - **Zero password, zero cloud account, and zero GPS required:**
   - Battery and status are read over local Bluetooth. Nothing here depends on a phone, an account or Location Services.
   - **`milwaukee_onekey`** decodes **Coin-Cell Battery %**, **Nearest BLE Scanner / Room Proxy** and **BLE RSSI**, and triggers **all 3 built-in Speaker Ring Tones (`Tone 1`, `Tone 2`, `Tone 3`)** completely locally with **no owner key or cloud token required**.
@@ -132,6 +132,31 @@ automation:
             {{ states('sensor.one_key_tag_4f2a_nearest_scanner') }}
             (battery {{ states('sensor.one_key_tag_4f2a_battery') }}%).
 ```
+
+---
+
+## What is verified
+
+All checks were made on one tag: model `48-21-2301`, firmware `2.2.2.0`. The measurements and their dates are in the [wire protocol spec](docs/03-WIRE-PROTOCOL-SPEC.md) and [CHANGELOG.md](CHANGELOG.md).
+
+Verified on that tag:
+
+- The status advert under company ID `0x0165`, about every 3 seconds whether the tag is still or moving, with the battery byte.
+- Find it with all three ring tones, with no owner key.
+- Sync Tag Status: the status and firmware reads.
+- With the owner key, the motion counter: it read 99 before a shake, 105 during it and 106 after.
+- The room of the adapter or proxy that heard the tag.
+
+Not verified, and known limits:
+
+- Any other tag and any other firmware. `48-21-2302` is the two-pack of the same tag.
+- The older TICK tracker (`48-21-2000`) and ONE-KEY tools are not supported. Setup looks for this tag's frames only.
+- Battery below 100%. In the recorded measurements the battery byte read `0x64` (100%) on a fresh cell, so how the number falls as the cell drains has not been seen.
+- What the motion counter counts. It rose by 6 in about 20 seconds of shaking. Motion also needs the owner key, and the docs give no steps for getting it (see [Motion and the owner key](#motion-and-the-owner-key)).
+- Whether a still tag always accepts a connection. Two connections took 7.7 s and 19.5 s, and three other attempts did not find the tag.
+- Whether the tag keeps the time that Sync sends with the owner key. The reply to the clock write is not checked.
+- Whether this tag ever advertises under the byte-swapped company ID `0x6501`. The spec records `0x0165`; `0x6501` is matched because public captures of other Milwaukee tags show it.
+- The setup screens were tested with a pretend tag in a private Home Assistant.
 
 ---
 
