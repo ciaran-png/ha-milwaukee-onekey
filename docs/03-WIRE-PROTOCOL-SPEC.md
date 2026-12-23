@@ -42,9 +42,6 @@ Older capture:       01 00 | AA BB CC | 76 | 00 | FF FF FF FF FF FF | FF
 
 Correction, Thu 12/17/2026: bytes `7..12` do **not** carry motion. On an activated tag they read `80 00 00 00 00 00`, and byte 6 reads `00`, while the tag lies still, during a 30 s shake and after it (section 2.4). Earlier versions of this document, and 0.1.0 of the integration, read `80 ..` as "moving"; that was wrong. Motion is in register `0xA056` (section 6).
 
-```text
-```
-
 | Byte Offset | Size | Field | Meaning |
 |---|---|---|---|
 | `0..1` | 2 B | `product_header` | `0x01 0x00` (`48-21-2301` Bluetooth Tracking Tag) |
