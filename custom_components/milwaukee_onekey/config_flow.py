@@ -77,7 +77,7 @@ def _is_verified_onekey_tag(
 
 
 def _default_title_from_info(info: BluetoothServiceInfoBleak) -> str:
-    """Suggest a short friendly name such as 'ONE-KEY tag 4F2A'."""
+    """Suggest a short friendly name such as 'ONE-KEY tag BBCC'."""
     decoded = decode_onekey_advertisement(info.manufacturer_data, info.service_uuids)
     if decoded and decoded.tag_id_hex:
         return f"{DEFAULT_TAG_TITLE} {decoded.tag_id_hex[-4:].upper()}"

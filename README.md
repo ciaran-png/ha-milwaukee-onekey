@@ -109,14 +109,14 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 
 Motion comes from a check every so often (30 minutes by default), so this tells you the case moved since the last check, not the moment it moved. Set **Check for movement every** lower for a faster alert, at some cost to the coin cell.
 
-A tag added as **ONE-KEY tag 4F2A** gets entity ids such as `binary_sensor.one_key_tag_4f2a_motion`. Replace `4f2a` below with your tag's, or pick the entities in the automation editor. Replace `notify.mobile_app_your_phone` with your phone's notify action.
+A tag added as **ONE-KEY tag BBCC** gets entity ids such as `binary_sensor.one_key_tag_bbcc_motion`. Replace `bbcc` below with your tag's, or pick the entities in the automation editor. Replace `notify.mobile_app_your_phone` with your phone's notify action.
 
 ```yaml
 automation:
   - alias: "Shop security: alert when the tagged tool case moved overnight"
     triggers:
       - trigger: state
-        entity_id: binary_sensor.one_key_tag_4f2a_motion
+        entity_id: binary_sensor.one_key_tag_bbcc_motion
         from: "off"
         to: "on"
     conditions:
@@ -129,8 +129,8 @@ automation:
           title: "Tool case moved"
           message: >-
             The tool case moved since the last check. Last heard near
-            {{ states('sensor.one_key_tag_4f2a_nearest_scanner') }}
-            (battery {{ states('sensor.one_key_tag_4f2a_battery') }}%).
+            {{ states('sensor.one_key_tag_bbcc_nearest_scanner') }}
+            (battery {{ states('sensor.one_key_tag_bbcc_battery') }}%).
 ```
 
 ---
