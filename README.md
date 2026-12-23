@@ -175,6 +175,8 @@ pytest -v
 python3 scripts/audit_no_secrets.py
 ```
 
+The audit also runs inside `pytest`. To check for your own addresses, serial numbers and network names as well, keep them in a file outside the repository, one per line, and add `--private-values <that file>`.
+
 ---
 
 ## License & Legal Notice
