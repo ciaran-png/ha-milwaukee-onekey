@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import datetime as dt
 from datetime import timedelta
 import logging
@@ -835,13 +836,14 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             raw_cmd: bytes,
             expected_seq: int,
             timeout: float = REPLY_TIMEOUT_SECONDS,
+            on_sent: Callable[[], None] | None = None,
         ) -> bytes | None:
             # Only the command and register number are logged, never the frame:
             # a write to register 0x003B holds the owner key.
             label = f"command 0x{raw_cmd[0]:02X}"
             if raw_cmd[0] == CMD_ATTR_RW:
                 label += f" register 0x{raw_cmd[3:5].hex().upper()}"
-            reply = await _send(raw_cmd, expected_seq, timeout)
+            reply = await _send(raw_cmd, expected_seq, timeout, on_sent)
             _LOGGER.debug("%s: %s: %s", self.state.name, label, _describe_reply(reply))
             return reply
 
@@ -849,10 +851,13 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             raw_cmd: bytes,
             expected_seq: int,
             timeout: float,
+            on_sent: Callable[[], None] | None,
         ) -> bytes | None:
             while not rx_queue.empty():
                 rx_queue.get_nowait()
             await client.write_gatt_char(UUID_CHAR_COMMAND_PIPE, raw_cmd, response=False)
+            if on_sent is not None:
+                on_sent()
             while True:
                 try:
                     pkt = await asyncio.wait_for(rx_queue.get(), timeout=timeout)
@@ -869,17 +874,18 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         # Path A: Ring Speaker — send ONLY 0x77 and disconnect immediately (<0.5 s link time!)
         if tone is not None:
             s_tone = _next_seq()
-            raw_rep = await _xfer(build_play_tone_command(s_tone, tone), s_tone)
+            raw_rep = await _xfer(
+                build_play_tone_command(s_tone, tone),
+                s_tone,
+                on_sent=lambda: self._set_ring_status("ringing"),
+            )
             if raw_rep is None:
                 raise OneKeyProtocolError("No ACK received from tag speaker")
             rep = decode_reply(raw_rep)
             if rep.reply_type == RESP_ERROR:
                 if rep.error_code == 0x1006:
                     raise self._error("speaker_busy")
-                err_lbl = ERROR_CODES.get(rep.error_code or 0, "error")
-                raise OneKeyProtocolError(
-                    f"Tag rejected ring command ({err_lbl})", rep.error_code
-                )
+                raise self._error("ring_refused")
             if rep.reply_type != RESP_ACK:
                 raise OneKeyProtocolError("Unexpected reply to speaker ring command")
             return False

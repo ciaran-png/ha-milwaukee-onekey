@@ -282,7 +282,7 @@
       this._render();
       try {
         await this._hass.callService("button", "press", {}, { entity_id: entityId }, false);
-        this._msg = { ok: true, text: "The tag rang." };
+        this._msg = { ok: true, text: "The tag accepted the ring." };
       } catch (err) {
         this._msg = { ok: false, text: err?.message || "Could not reach the tag. Try again." };
       } finally {
@@ -377,14 +377,16 @@
 
       const compact = cfg.layout === "compact";
       const rs = ring?.state;
-      const waiting = this._busy || rs === "waiting" || rs === "connecting";
+      const waiting = this._busy || ["waiting", "connecting", "ringing"].includes(rs);
       let findLabel = "Find it";
       let findNote = "";
       if (waiting) {
-        findLabel = rs === "connecting" ? "Ringing" : "Waiting";
+        findLabel = rs === "ringing" ? "Ringing" : rs === "connecting" ? "Connecting" : "Waiting";
         findNote =
-          rs === "connecting"
-            ? "Ringing the tag now."
+          rs === "ringing"
+            ? "Ring sent to the tag."
+            : rs === "connecting"
+            ? "Connecting to the tag. This can take up to a minute."
             : compact
               ? "Waiting to hear the tag."
               : "Waiting for a Bluetooth adapter or proxy that can connect to hear the tag. Gives up after a minute.";

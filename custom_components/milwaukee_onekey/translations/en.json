@@ -119,8 +119,9 @@
         "state": {
           "idle": "Ready",
           "waiting": "Waiting to hear the tag",
-          "connecting": "Ringing",
-          "rang": "Rang",
+          "connecting": "Connecting",
+          "ringing": "Ringing",
+          "rang": "Ring accepted",
           "failed": "Could not ring"
         }
       }
@@ -147,6 +148,9 @@
     },
     "cannot_connect": {
       "message": "Could not reach {name}. Move it closer to a Bluetooth adapter or proxy, then try again."
+    },
+    "ring_refused": {
+      "message": "{name} answered, but it did not accept the ring. Try again, or try another ring tone."
     },
     "speaker_busy": {
       "message": "{name} is already playing a sound. Try again when it stops."

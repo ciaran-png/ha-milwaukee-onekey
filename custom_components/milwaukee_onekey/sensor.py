@@ -103,7 +103,7 @@ SENSORS: tuple[OneKeySensorDescription, ...] = (
 )
 
 
-RING_STATUS_OPTIONS = ["idle", "waiting", "connecting", "rang", "failed"]
+RING_STATUS_OPTIONS = ["idle", "waiting", "connecting", "ringing", "rang", "failed"]
 
 RING_STATUS = SensorEntityDescription(
     key="ring_status",
@@ -160,7 +160,7 @@ class MilwaukeeOneKeySensor(MilwaukeeOneKeyEntity, SensorEntity):
 
 
 class MilwaukeeOneKeyRingStatusSensor(MilwaukeeOneKeyEntity, SensorEntity):
-    """What Find it is doing right now: waiting for the tag, ringing, done or failed."""
+    """What Find it is doing right now: waiting for the tag, connecting, ringing, done or failed."""
 
     def __init__(
         self,
