@@ -672,3 +672,22 @@ async def test_turning_the_checks_off_clears_the_repair(hass, fake_bt) -> None:
     hass.config_entries.async_update_entry(entry, options={"owner_key": KEY, "motion_check_minutes": 0})
     await hass.async_block_till_done()
     assert _issue(hass) is None
+
+
+async def test_a_refused_key_after_the_checks_were_turned_off_shows_no_repair(hass, fake_bt) -> None:
+    """The checks are turned off while one is still running, then the tag refuses the key."""
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    tag = FakeTag(drop_every_second=False, key_ok=False)
+    answer = tag.write_gatt_char
+
+    async def _turned_off_meanwhile(*args, **kwargs):
+        coord.motion_check_minutes = 0
+        return await answer(*args, **kwargs)
+
+    tag.write_gatt_char = _turned_off_meanwhile
+    a, b = _connect(tag)
+    with a, b:
+        await _check(coord)
+    assert coord._check_failures == 1
+    assert _issue(hass) is None

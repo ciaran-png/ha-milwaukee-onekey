@@ -643,7 +643,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 )
                 return
             self._check_failures += 1
-            if getattr(err, "translation_key", None) == "owner_key_rejected":
+            if (
+                getattr(err, "translation_key", None) == "owner_key_rejected"
+                and self.motion_check_minutes > 0  # Turned off while this one ran.
+            ):
                 self._raise_owner_key_issue()
             backoff = min(2**self._check_failures, MOTION_CHECK_MAX_BACKOFF)
             self._next_check_mono = time.monotonic() + interval * backoff
