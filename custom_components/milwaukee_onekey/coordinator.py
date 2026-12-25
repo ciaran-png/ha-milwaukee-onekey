@@ -442,6 +442,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         dirty_store = False
         in_range = adv_age <= float(self.presence_timeout_s)
         if in_range or self.state.in_range is not None or not self._just_started():
+            dirty_store = in_range != self.state.in_range
             self.state.in_range = in_range
         if in_range:
             self.state.rssi = service_info.rssi
@@ -511,6 +512,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 self.state.rssi = None
                 self.state.nearest_scanner = None
                 changed = True
+        if changed:
+            self._schedule_store_save()
         if self._update_motion_known():
             changed = True
         if self.state.is_moving and self._last_motion_mono > 0:

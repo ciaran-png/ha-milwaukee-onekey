@@ -111,3 +111,20 @@ async def test_last_heard_time_is_saved_when_home_assistant_stops(hass, fake_bt)
     await hass.async_stop(force=True)
     stored = await Store(hass, 1, f"{DOMAIN}.{ENTRY_ID}").async_load()
     assert stored["last_seen"] == heard.isoformat()
+
+
+async def test_a_change_of_in_range_is_saved_without_a_stop(hass, fake_bt) -> None:
+    """Back after being away, then away again. A power cut leaves only what was saved."""
+    coord = await _setup(hass, fake_bt, [], in_range=False)
+    info = make_info(age=1)
+    coord._ingest_service_info(info, from_cache=False)  # brings the battery level too
+    with patch.object(coord, "_schedule_store_save") as save:
+        coord._ingest_service_info(info, from_cache=False)
+        save.assert_not_called()
+        coord._last_adv_mono -= 601
+        coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+        assert coord.state.in_range is False
+        save.assert_called_once()
+        coord._ingest_service_info(info, from_cache=False)
+        assert coord.state.in_range is True
+        assert save.call_count == 2
