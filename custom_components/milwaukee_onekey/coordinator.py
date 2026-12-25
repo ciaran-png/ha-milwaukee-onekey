@@ -658,12 +658,18 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         now = dt_util.utcnow()
         self.state.motion_count = counter & 0xFFFF
         self.state.last_motion_check = now
-        self._update_motion_known()
+        if moves > 0:
+            self.state.last_motion = now
+        if self._update_motion_known():
+            # Show off before on, so an automation from off to on still fires
+            # when Motion was unknown before this read.
+            self.async_update_listeners()
         self._clear_owner_key_issue()
         if moves > 0:
             self.state.is_moving = True
-            self.state.last_motion = now
             self._last_motion_mono = time.monotonic()
+        # Now, not at the end of the session, which can still fail.
+        self.async_update_listeners()
         _LOGGER.debug("Motion counter for %s: %s (%d)", self.state.name, kind, moves)
         self._schedule_store_save()
 

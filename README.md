@@ -57,7 +57,7 @@ With the owner key, Home Assistant reads the tag's own motion counter:
 - **Check for movement every** (default 30 minutes, 0 turns it off). Each check is one short connection, which uses a little of the sealed coin cell, so do not set it very low. **Sync Tag Status** also checks.
 - **Sync Tag Status** with the owner key also sets the tag's clock (register `0x0037`) to Home Assistant's current time, after it has read the counter. The timed checks do not set the clock, and Sync without the owner key only reads.
 - **Motion Events** is the tag's own number. **Last Motion** is the time of the check that noticed the number went up, not the moment the tag moved, which can be up to one interval earlier. **Motion** turns on for 2 minutes after such a check.
-- **Motion** is unknown until the counter has been read, and again when it was not read for 6 intervals (3 hours by default), for example because the tag was away, no adapter or proxy could connect, or the key was not accepted. The next read that finds movement then goes from unknown straight to `on`. The last read from before a restart counts. With the timed checks turned off, the last read stands.
+- **Motion** is unknown until the counter has been read, and again when it was not read for 6 intervals (3 hours by default), for example because the tag was away, no adapter or proxy could connect, or the key was not accepted. If the next read finds movement, Motion first goes to `off` and then to `on`, so an automation that waits for `off` to `on` still fires. The last read from before a restart counts. With the timed checks turned off, the last read stands.
 - The first check after setup, or after updating from 0.1.0, only records the number. After a restart the last number is kept, so movement while Home Assistant was off is noticed at the next check. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
 - Checks are skipped when the tag is out of range or no adapter or proxy that can connect heard it lately, while Find it or Sync runs, and for longer after a failed check. A skip only shows in the debug log.
 - If the tag does not accept the owner key during a check, a message appears under **Settings > System > Repairs**. It goes away when the key changes or the counter is read.
@@ -119,6 +119,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: binary_sensor.one_key_tag_bbcc_motion
+        from: "off"
         to: "on"
     conditions:
       - condition: time

@@ -444,7 +444,7 @@ async def test_motion_is_unknown_until_the_counter_is_read(hass, fake_bt) -> Non
 
 
 async def test_motion_after_a_restart_depends_on_the_age_of_the_last_read(hass, fake_bt) -> None:
-    """A recent read stands, so an off to on automation still sees movement noticed after a restart."""
+    """A recent read stands. An old one does not: Motion is unknown until the next read."""
     import datetime as dt
 
     from homeassistant.util import dt as dt_util
@@ -523,3 +523,94 @@ async def test_sync_with_a_denied_counter_read_names_the_key(hass, fake_bt) -> N
     with a, b, patch(f"{COORD}.KEYED_READ_PAUSE_SECONDS", 0.01), pytest.raises(HomeAssistantError) as err:
         await entry.runtime_data.async_sync_telemetry()
     assert err.value.translation_key == "owner_key_rejected"
+
+
+async def _count_off_to_on(hass) -> list:
+    """Home Assistant's own state trigger, set up as in the README example."""
+    from homeassistant.components.homeassistant.triggers import state as state_trigger
+
+    config = await state_trigger.async_validate_trigger_config(hass, {
+        "platform": "state", "entity_id": _entity(hass, "binary_sensor", "moving"),
+        "from": "off", "to": "on",
+    })
+    fired: list = []
+
+    async def _action(variables, context=None) -> None:
+        fired.append(variables["trigger"])
+
+    await state_trigger.async_attach_trigger(hass, config, _action, {
+        "trigger_data": {"id": "0", "idx": "0", "alias": None}, "name": "test",
+        "domain": "automation", "home_assistant_start": False, "variables": {},
+    })
+    return fired
+
+
+def _read_minutes_ago(minutes: int) -> dict:
+    """Store as 0.2.8 left it, with the counter last read this long ago."""
+    import datetime as dt
+
+    from homeassistant.util import dt as dt_util
+
+    read = (dt_util.utcnow() - dt.timedelta(minutes=minutes)).isoformat()
+    return {**POLLUTED, "motion_source": "counter", "motion_count": 106,
+            "last_motion": None, "last_motion_check": read}
+
+
+@pytest.mark.parametrize("minutes", [40, 200])
+@pytest.mark.parametrize(("counter", "times"), [(110, 1), (106, 0), (3, 0)])
+async def test_off_to_on_automation_after_an_upgrade(hass, fake_bt, minutes, counter, times) -> None:
+    """Fires once for real movement, also when Motion was unknown before the read."""
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY}, store=_read_minutes_ago(minutes))
+    assert _motion(hass) == ("off" if minutes == 40 else "unknown")
+    fired = await _count_off_to_on(hass)
+    a, b = _connect(FakeTag(counter=counter, drop_every_second=False))
+    with a, b:
+        await _check(entry.runtime_data)
+    await hass.async_block_till_done()
+    assert len(fired) == times
+    assert _motion(hass) == ("on" if times else "off")
+
+
+async def test_off_to_on_automation_after_a_gap_in_reads(hass, fake_bt) -> None:
+    """Read, then nothing for over 6 intervals, then a read that finds movement."""
+    import datetime as dt
+
+    from homeassistant.util import dt as dt_util
+
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    fired = await _count_off_to_on(hass)
+    tag = FakeTag(counter=99, drop_every_second=False)
+    a, b = _connect(tag)
+    with a, b:
+        await _check(coord)  # the very first read is a baseline, not a movement
+        assert _motion(hass) == "off" and not fired
+        coord.state.last_motion_check -= dt.timedelta(minutes=181)
+        coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+        assert _motion(hass) == "unknown"
+        tag.counter, tag.is_connected = 100, True
+        await _check(coord)
+    await hass.async_block_till_done()
+    assert len(fired) == 1
+
+
+async def test_movement_shows_even_when_the_rest_of_a_sync_fails(hass, fake_bt) -> None:
+    """The counter was read, then the link dropped. Motion does not wait for a later update."""
+    from bleak.exc import BleakError
+
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY}, store=_read_minutes_ago(200))
+    fired = await _count_off_to_on(hass)
+    tag = FakeTag(counter=110, drop_every_second=False)
+    answer = tag.write_gatt_char
+
+    async def _drop(uuid, data, response=False):
+        if data[0] == 0x7E:
+            raise BleakError("link lost")
+        await answer(uuid, data, response)
+
+    tag.write_gatt_char = _drop
+    a, b = _connect(tag)
+    with a, b, pytest.raises(HomeAssistantError):
+        await entry.runtime_data.async_sync_telemetry()
+    await hass.async_block_till_done()
+    assert _motion(hass) == "on" and len(fired) == 1
