@@ -135,3 +135,13 @@ async def test_the_owner_key_is_never_logged(hass, fake_bt, debug) -> None:
     everything = debug.text.lower()
     for secret in (KEY, raw.hex(" "), raw.hex(":"), repr(raw)[2:-1], str(list(raw))[1:-1]):
         assert secret.lower() not in everything
+
+
+async def test_an_unexpected_error_is_not_logged_as_cancelled(hass, fake_bt, debug) -> None:
+    coord = (await _setup(hass, fake_bt)).runtime_data
+    a, b = _connect(FakeTag())
+    with a, b, patch(f"{COORD}.establish_connection", AsyncMock(side_effect=RuntimeError("boom"))):
+        with pytest.raises(RuntimeError):
+            await coord.async_ring_tag(1)
+    assert "failed, RuntimeError" in _log(debug)
+    assert "cancelled" not in _log(debug)

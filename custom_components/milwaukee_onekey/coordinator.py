@@ -816,6 +816,9 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             except (BleakError, TimeoutError, OSError, OneKeyProtocolError) as err:
                 outcome = f"failed, {str(err) or type(err).__name__}"
                 raise self._error("cannot_connect") from err
+            except Exception as err:
+                outcome = f"failed, {type(err).__name__}"
+                raise
             finally:
                 self._active_gatt_task = None
                 _LOGGER.debug(
