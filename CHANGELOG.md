@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0, 2026-12-25
 
-The changes to behaviour below were tested with a pretend tag on a Home Assistant test core. They were not run on a real tag.
+The changes to behaviour below were tested with a pretend tag on a Home Assistant test core. On one real tag, through a local adapter: the update, a timed movement check, and Find it, which was heard. The rest was not run on a real tag.
 
 - **Motion** is now unknown until the tag's motion counter has been read, and unknown again when it was not read for 6 check intervals (3 hours by default). It used to read `off` in both cases, even when the owner key was wrong or no proxy could connect. A read from before a restart counts. An automation from `off` to `on`, like the README example, keeps working without a change: when a read finds movement while Motion is unknown, Motion first goes to `off` and then to `on`. After a gap in reads, Motion goes to `off` just before `on`, so an automation that waits only for `off` can fire at that moment.
 - When the tag does not accept the owner key during a timed check, a message now appears under **Settings > System > Repairs**. It goes away when the key changes, the counter is read or the timed checks are turned off. An answer that the tag is busy (`0x1006`) does not count as a refused key. How a real tag answers a wrong key has not been seen. A tag that accepts the key but denies the counter read (error `0x1004`) is treated the same way, which was also only tested with a pretend tag.
