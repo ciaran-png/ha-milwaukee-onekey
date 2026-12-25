@@ -98,6 +98,6 @@ class MilwaukeeOneKeyBinarySensor(MilwaukeeOneKeyEntity, BinarySensorEntity):
         if self.entity_description.key != "in_range":
             return None
         state = self.coordinator.state
-        if state.in_range or state.last_seen is None:
+        if state.in_range is not False or state.last_seen is None:
             return None
         return {"last_heard": state.last_seen.isoformat()}

@@ -196,7 +196,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._gatt_lock = asyncio.Lock()
         self._wake_event = asyncio.Event()
         self._active_gatt_task: asyncio.Task[None] | None = None
-        self._last_adv_mono: float = 0.0
+        self._last_adv_mono: float = float("-inf")
         self._last_motion_mono: float = 0.0
         self._last_sync_mono: float = 0.0
         self._unsub_adv: CALLBACK_TYPE | None = None
@@ -321,6 +321,9 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
     @callback
     def _async_on_hass_stop(self, _event: Event) -> None:
         self._unsub_stop = None
+        # Home Assistant does not unload entries when it stops. This puts the
+        # last heard time in its final write.
+        self._schedule_store_save()
         self._stopping = True
         self._wake_event.set()
         if self._active_gatt_task and not self._active_gatt_task.done():
@@ -409,7 +412,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
 
         dirty_store = False
         in_range = adv_age <= float(self.presence_timeout_s)
-        self.state.in_range = in_range
+        if in_range or self.state.in_range is not None or not self._just_started():
+            self.state.in_range = in_range
         if in_range:
             self.state.rssi = service_info.rssi
             self.state.nearest_scanner = _scanner_friendly_name(
@@ -469,7 +473,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
 
         now_mono = time.monotonic()
         changed = False
-        if self.state.in_range and self._last_adv_mono > 0:
+        if self.state.in_range is None and not self._just_started():
+            self.state.in_range = False
+            changed = True
+        if self.state.in_range:
             if (now_mono - self._last_adv_mono) > float(self.presence_timeout_s):
                 self.state.in_range = False
                 self.state.rssi = None
@@ -482,6 +489,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         if changed:
             self.async_update_listeners()
         self._maybe_start_motion_check()
+
+    def _just_started(self) -> bool:
+        """True until the away time has passed since start, so silence means nothing yet."""
+        return (time.monotonic() - self._started_mono) <= float(self.presence_timeout_s)
 
     # Movement checks ---------------------------------------------------------
 

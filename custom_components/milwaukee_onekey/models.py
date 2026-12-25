@@ -14,7 +14,8 @@ class OneKeyTagState:
     name: str
     tag_id_hex: str | None = None
     is_activated: bool | None = None
-    in_range: bool = False
+    # None until the first advert, or until the away time has passed since start.
+    in_range: bool | None = None
     is_moving: bool = False
     rssi: int | None = None
     calibrated_rssi_1m: int | None = None
