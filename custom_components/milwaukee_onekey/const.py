@@ -20,6 +20,9 @@ FIRST_MOTION_CHECK_DELAY_SECONDS = 120.0
 # After a failed check wait interval x 2, x 4 ... up to this many times the interval.
 MOTION_CHECK_MAX_BACKOFF = 8
 
+# Motion is unknown again when the counter was not read for this many intervals.
+MOTION_UNKNOWN_AFTER_INTERVALS = 6
+
 MOTION_HOLD_SECONDS = 120.0
 CACHE_REFRESH_INTERVAL_SECONDS = 15
 STORAGE_VERSION = 1

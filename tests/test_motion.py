@@ -151,10 +151,10 @@ async def test_upgrade_with_key_drops_the_polluted_count(hass, fake_bt) -> None:
     # Same entity ids as before the upgrade, now with no made-up values.
     assert hass.states.get(_entity(hass, "sensor", "motion_count")).state == "unknown"
     assert hass.states.get(_entity(hass, "sensor", "last_motion")).state == "unknown"
-    assert hass.states.get(_entity(hass, "binary_sensor", "moving")).state == "off"
+    assert hass.states.get(_entity(hass, "binary_sensor", "moving")).state == "unknown"
     # The first read after the upgrade is a baseline, not a movement.
     coord._apply_counter_read(99)
-    assert coord.state.motion_count == 99 and not coord.state.is_moving
+    assert coord.state.motion_count == 99 and coord.state.is_moving is False
     assert coord.state.last_motion is None
 
 
@@ -180,7 +180,7 @@ async def test_adverts_never_turn_motion_on(hass, fake_bt) -> None:
     coord = entry.runtime_data
     for age in (0.5, 0.2, 0.0):
         coord._ingest_service_info(make_info(age=age), from_cache=False)
-    assert coord.state.is_moving is False
+    assert coord.state.is_moving is None  # nothing read yet, so not "off" either
     assert coord.state.motion_count is None
 
 
@@ -415,3 +415,111 @@ async def test_timer_tick_starts_a_due_check(hass, fake_bt) -> None:
         coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
         await coord._check_task
     assert coord.state.motion_count == 7
+
+
+def _motion(hass) -> str:
+    return hass.states.get(_entity(hass, "binary_sensor", "moving")).state
+
+
+def _issue(hass):
+    from homeassistant.helpers import issue_registry as ir
+
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"owner_key_rejected_{ENTRY_ID}")
+
+
+async def _check(coord) -> None:
+    coord._next_check_mono = 0
+    coord._maybe_start_motion_check()
+    await coord._check_task
+
+
+async def test_motion_is_unknown_until_the_counter_is_read(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    assert _motion(hass) == "unknown"
+    a, b = _connect(FakeTag(drop_every_second=False))
+    with a, b:
+        await _check(entry.runtime_data)
+    await hass.async_block_till_done()
+    assert _motion(hass) == "off"
+
+
+async def test_motion_after_a_restart_depends_on_the_age_of_the_last_read(hass, fake_bt) -> None:
+    """A recent read stands, so an off to on automation still sees movement noticed after a restart."""
+    import datetime as dt
+
+    from homeassistant.util import dt as dt_util
+
+    read = dt_util.utcnow() - dt.timedelta(minutes=40)
+    stored = {
+        **POLLUTED, "motion_source": "counter", "motion_count": 106, "last_motion": None,
+        "last_motion_check": read.isoformat(),
+    }
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY}, store=stored)
+    coord = entry.runtime_data
+    assert _motion(hass) == "off"
+    # Six intervals of 30 minutes without a read, whatever the reason.
+    coord.state.last_motion_check = dt_util.utcnow() - dt.timedelta(minutes=181)
+    coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+    assert _motion(hass) == "unknown"
+    # With the timed checks off there is no interval, so the last read stands.
+    coord.motion_check_minutes = 0
+    coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+    assert _motion(hass) == "off"
+
+
+async def test_rejected_key_in_a_timed_check_shows_under_repairs(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    a, b = _connect(FakeTag(drop_every_second=False, key_ok=False))
+    with a, b:
+        await _check(coord)
+    await hass.async_block_till_done()
+    assert _motion(hass) == "unknown"
+    issue = _issue(hass)
+    assert issue is not None and issue.translation_key == "owner_key_rejected"
+    assert issue.translation_placeholders == {"name": "ONE-KEY tag BBCC"}
+    assert KEY not in repr(issue)
+    # A good read clears it.
+    a, b = _connect(FakeTag(drop_every_second=False))
+    with a, b:
+        await _check(coord)
+    assert _issue(hass) is None
+
+
+async def test_a_new_key_or_unload_clears_the_repair(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    coord._raise_owner_key_issue()
+    hass.config_entries.async_update_entry(entry, options={"owner_key": "8899aabbccddeeff"})
+    await hass.async_block_till_done()
+    assert _issue(hass) is None
+    coord._raise_owner_key_issue()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert _issue(hass) is None
+
+
+async def test_a_failed_connection_is_not_a_rejected_key(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    a, b = _connect(FakeTag())
+    with a, b, patch(f"{COORD}.establish_connection", AsyncMock(side_effect=TimeoutError)):
+        await _check(entry.runtime_data)
+    assert _issue(hass) is None
+
+
+async def test_sync_with_a_denied_counter_read_names_the_key(hass, fake_bt) -> None:
+    """The tag accepts the open but then denies the read (error 0x1004)."""
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    tag = FakeTag(drop_every_second=False)
+    answer = tag.write_gatt_char
+
+    async def _deny(uuid, data, response=False):
+        if data[3:5] == b"\xa0\x56":
+            tag._reply(0x83, data[1], struct.pack(">H", 0x1004))
+        else:
+            await answer(uuid, data, response)
+
+    tag.write_gatt_char = _deny
+    a, b = _connect(tag)
+    with a, b, patch(f"{COORD}.KEYED_READ_PAUSE_SECONDS", 0.01), pytest.raises(HomeAssistantError) as err:
+        await entry.runtime_data.async_sync_telemetry()
+    assert err.value.translation_key == "owner_key_rejected"

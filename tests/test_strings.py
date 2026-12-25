@@ -52,3 +52,15 @@ def test_done_screens_have_card_variants() -> None:
     assert "{dashboard}" in done["ready_card_failed"]
     assert STRINGS["selector"]["add_card"]["options"]["not_now"] == "Not now"
     assert STRINGS["config"]["step"]["add_card"]["data_description"]["dashboard"]
+
+
+def test_repair_issues_have_words() -> None:
+    used = set(re.findall(r'async_create_issue\(.*?translation_key="([a-z_]+)"', SOURCE, re.S))
+    assert used
+    assert used == set(STRINGS["issues"])
+
+
+def test_every_find_it_status_has_words() -> None:
+    options = re.search(r"RING_STATUS_OPTIONS = \[(.*?)\]", SOURCE).group(1)
+    states = STRINGS["entity"]["sensor"]["ring_status"]["state"]
+    assert re.findall(r'"([a-z]+)"', options) == list(states)

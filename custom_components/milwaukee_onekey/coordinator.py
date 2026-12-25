@@ -23,6 +23,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -48,6 +49,7 @@ from .const import (
     KEYED_READ_PAUSE_SECONDS,
     MOTION_CHECK_MAX_BACKOFF,
     MOTION_HOLD_SECONDS,
+    MOTION_UNKNOWN_AFTER_INTERVALS,
     REPLY_TIMEOUT_SECONDS,
     STORAGE_VERSION,
     UUID_CHAR_FIRMWARE_REV,
@@ -58,6 +60,7 @@ from .protocol import (
     CMD_READ_FIRMWARE,
     CMD_READ_STATUS,
     ERROR_CODES,
+    ERROR_DENIED,
     OneKeyProtocolError,
     REG_MOTION_SUMMARY,
     RESP_ACK,
@@ -212,6 +215,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._check_task: asyncio.Task[None] | None = None
         self._checking: bool = False
         self._check_failures: int = 0
+        self._check_skip_reason: str | None = None  # last one logged
         self._next_check_mono: float = time.monotonic() + FIRST_MOTION_CHECK_DELAY_SECONDS
         # Find it progress for the card and the ring status sensor (memory only).
         self.ring_status: str = "idle"
@@ -251,6 +255,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         old_key, old_minutes = self._owner_key, self.motion_check_minutes
         self._owner_key = self._load_owner_key(self.entry)
         self.motion_check_minutes = self._load_check_minutes(self.entry)
+        if old_key != self._owner_key:
+            self._clear_owner_key_issue()
         if old_key != self._owner_key or old_minutes != self.motion_check_minutes:
             self._check_failures = 0
             self._next_check_mono = time.monotonic() + FIRST_MOTION_CHECK_DELAY_SECONDS
@@ -281,6 +287,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._next_check_mono = self._started_mono + FIRST_MOTION_CHECK_DELAY_SECONDS
         stored = await self._store.async_load()
         self.state.restore_from_store(stored)
+        self._update_motion_known()
 
         self._unsub_adv = bluetooth.async_register_callback(
             self.hass,
@@ -362,6 +369,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             except (asyncio.CancelledError, HomeAssistantError):
                 pass
         self._active_gatt_task = None
+        self._clear_owner_key_issue()
         if not was_stopping:
             await self._store.async_save(self.state.to_store())
 
@@ -482,6 +490,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 self.state.rssi = None
                 self.state.nearest_scanner = None
                 changed = True
+        if self._update_motion_known():
+            changed = True
         if self.state.is_moving and self._last_motion_mono > 0:
             if (now_mono - self._last_motion_mono) > MOTION_HOLD_SECONDS:
                 self.state.is_moving = False
@@ -510,20 +520,80 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             self.hass, self.address, connectable=True
         )
 
+    def _motion_known(self) -> bool:
+        """True when the motion counter was read, and not too long ago.
+
+        A read from before a restart counts. With the timed checks off there
+        is no interval to measure against, so the last read stands.
+        """
+        if self.state.motion_count is None:
+            return False
+        if self.motion_check_minutes <= 0:
+            return True
+        if self.state.last_motion_check is None:
+            return False
+        limit = timedelta(minutes=self.motion_check_minutes * MOTION_UNKNOWN_AFTER_INTERVALS)
+        return dt_util.utcnow() - self.state.last_motion_check <= limit
+
+    @callback
+    def _update_motion_known(self) -> bool:
+        """Make Motion unknown, or off again, to match. Returns True on a change."""
+        known = self._motion_known()
+        if known == (self.state.is_moving is not None):
+            return False
+        self.state.is_moving = False if known else None
+        return True
+
+    @property
+    def _owner_key_issue_id(self) -> str:
+        return f"owner_key_rejected_{self.entry.entry_id}"
+
+    @callback
+    def _raise_owner_key_issue(self) -> None:
+        """Tell the user under Repairs that the timed checks cannot use the key."""
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._owner_key_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="owner_key_rejected",
+            translation_placeholders={"name": self.state.name},
+        )
+
+    @callback
+    def _clear_owner_key_issue(self) -> None:
+        ir.async_delete_issue(self.hass, DOMAIN, self._owner_key_issue_id)
+
+    def _check_blocked_by(self) -> str | None:
+        """Why a due movement check cannot run now, or None when it can."""
+        if self._gatt_lock.locked():
+            return "Find it or Sync is running"
+        if not self.state.in_range:
+            return "the tag is not in range"
+        if bluetooth.async_scanner_count(self.hass, connectable=True) == 0:
+            return "no Bluetooth adapter or proxy can connect"
+        if self._recent_connectable_device() is None:
+            return "no adapter or proxy that can connect heard the tag lately"
+        return None
+
     @callback
     def _maybe_start_motion_check(self) -> None:
-        """Start a movement check when one is due. Skips quietly otherwise."""
+        """Start a movement check when one is due. A skip only goes to the debug log."""
         if (
             self._stopping
             or self._owner_key is None
             or self.motion_check_minutes <= 0
             or time.monotonic() < self._next_check_mono
             or (self._check_task is not None and not self._check_task.done())
-            or self._gatt_lock.locked()  # Find it or Sync is running
-            or not self.state.in_range
-            or bluetooth.async_scanner_count(self.hass, connectable=True) == 0
-            or self._recent_connectable_device() is None
         ):
+            return
+        blocked = self._check_blocked_by()
+        if blocked != self._check_skip_reason:  # runs every 15 s: log a reason once
+            self._check_skip_reason = blocked
+            if blocked is not None:
+                _LOGGER.debug("Movement check for %s is due but skipped: %s", self.state.name, blocked)
+        if blocked is not None:
             return
         self._check_task = self.hass.async_create_background_task(
             self._async_motion_check(), f"{DOMAIN} movement check {self.state.name}"
@@ -541,6 +611,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             raise
         except Exception as err:  # noqa: BLE001 - a check must never surface
             self._check_failures += 1
+            if getattr(err, "translation_key", None) == "owner_key_rejected":
+                self._raise_owner_key_issue()
             backoff = min(2**self._check_failures, MOTION_CHECK_MAX_BACKOFF)
             self._next_check_mono = time.monotonic() + interval * backoff
             _LOGGER.debug(
@@ -566,6 +638,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         now = dt_util.utcnow()
         self.state.motion_count = counter & 0xFFFF
         self.state.last_motion_check = now
+        self._update_motion_known()
+        self._clear_owner_key_issue()
         if moves > 0:
             self.state.is_moving = True
             self.state.last_motion = now
@@ -760,8 +834,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 got_any = True
                 self._apply_counter_read(counter)
         if check:
+            if self._keyed_result == "rejected":
+                raise self._error("owner_key_rejected")
             if self._keyed_result != "ok":
-                raise OneKeyProtocolError(f"Movement check got {self._keyed_result}")
+                raise self._error("motion_not_read")
             return False
 
         if self.state.fw_version is None:
@@ -820,6 +896,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             self._keyed_result = "rejected"
             return None
         counter: int | None = None
+        denied = False
         try:
             for attempt in range(KEYED_READ_ATTEMPTS):
                 if attempt:
@@ -830,6 +907,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                     continue
                 dec_ms = decode_reply(r_ms)
                 if dec_ms.reply_type != RESP_DATA:
+                    # Denied although the open was accepted: the key did not unlock it.
+                    denied = dec_ms.error_code == ERROR_DENIED
                     continue
                 summary = parse_motion_summary_a056(dec_ms.payload)
                 if summary is not None:
@@ -848,7 +927,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 await xfer(build_session_auth_command(s_close, self._owner_key), s_close, 1.0)
             except (BleakError, TimeoutError, OSError):
                 pass
-        self._keyed_result = "ok" if counter is not None else "no_reply"
+        if counter is not None:
+            self._keyed_result = "ok"
+        else:
+            self._keyed_result = "rejected" if denied else "no_reply"
         return counter
 
     async def async_ring_tag(self, tone: int = 1) -> None:

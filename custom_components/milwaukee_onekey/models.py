@@ -16,7 +16,8 @@ class OneKeyTagState:
     is_activated: bool | None = None
     # None until the first advert, or until the away time has passed since start.
     in_range: bool | None = None
-    is_moving: bool = False
+    # None while the motion counter has not been read, or not for a long time.
+    is_moving: bool | None = None
     rssi: int | None = None
     calibrated_rssi_1m: int | None = None
     nearest_scanner: str | None = None
