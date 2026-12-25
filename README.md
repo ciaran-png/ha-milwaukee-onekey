@@ -42,7 +42,7 @@ Good to know:
 - You need a Bluetooth adapter or an ESPHome Bluetooth proxy. If there is none, setup says so and links to the Bluetooth setup.
 - No tag on the Discovered list? Use **Add integration**, pick **Milwaukee ONE-KEY**. Home Assistant listens for up to 90 seconds. The tag sends a signal about every 3 seconds, but adapters and proxies miss many of them, so it can take a minute to be heard. Tags you already added are not listed.
 - A brand-new tag must be activated once in the Milwaukee ONE-KEY app. After that the app and account are not needed.
-- **Find it** rings the tag. It connects at once when an adapter or proxy that can connect heard the tag in the last 2 minutes; otherwise it waits up to a minute for one to, then keeps trying to connect for up to another minute before it gives up. The card shows when it is waiting, ringing, or could not reach the tag, and says why. What limits it: a proxy that can only listen cannot ring the tag, and a weak link to a far proxy can take several tries (one connection took 7.7 s and another 19.5 s on 12/17/2026).
+- **Find it** rings the tag. It connects at once when an adapter or proxy that can connect heard the tag in the last 2 minutes; otherwise it waits up to a minute for one to, then keeps trying to connect for up to another minute before it gives up. The card shows when it is waiting, connecting or ringing, and says why when it fails. "The tag accepted the ring" means the tag answered the command; Home Assistant cannot hear whether it made a sound. What limits it: a proxy that can only listen cannot ring the tag, and a weak link to a far proxy can take several tries (one connection took 7.7 s and another 19.5 s on 12/17/2026).
 - Settings (open the tag's entry under **Settings > Devices and services > Milwaukee ONE-KEY** and choose **Configure**): how long before the tag counts as away (default 600 seconds), an optional owner key, and how often to check for movement when the key is set.
 
 ### Motion and the owner key
@@ -57,8 +57,10 @@ With the owner key, Home Assistant reads the tag's own motion counter:
 - **Check for movement every** (default 30 minutes, 0 turns it off). Each check is one short connection, which uses a little of the sealed coin cell, so do not set it very low. **Sync Tag Status** also checks.
 - **Sync Tag Status** with the owner key also sets the tag's clock (register `0x0037`) to Home Assistant's current time, after it has read the counter. The timed checks do not set the clock, and Sync without the owner key only reads.
 - **Motion Events** is the tag's own number. **Last Motion** is the time of the check that noticed the number went up, not the moment the tag moved, which can be up to one interval earlier. **Motion** turns on for 2 minutes after such a check.
+- **Motion** is unknown until the counter has been read, and again when it was not read for 6 intervals (3 hours by default), for example because the tag was away, no adapter or proxy could connect, or the key was not accepted. The next read that finds movement then goes from unknown straight to `on`. The last read from before a restart counts. With the timed checks turned off, the last read stands.
 - The first check after setup, or after updating from 0.1.0, only records the number. After a restart the last number is kept, so movement while Home Assistant was off is noticed at the next check. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
-- Checks are skipped quietly when the tag is out of range, while Find it or Sync runs, and for longer after a failed check.
+- Checks are skipped when the tag is out of range or no adapter or proxy that can connect heard it lately, while Find it or Sync runs, and for longer after a failed check. A skip only shows in the debug log.
+- If the tag does not accept the owner key during a check, a message appears under **Settings > System > Repairs**. It goes away when the key changes or the counter is read.
 
 ### Dashboard card
 
@@ -86,7 +88,7 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 | Entity | Type | Unit / Class | Default | Description |
 |---|---|---|---|---|
 | `Battery` | `sensor` | `%` (`battery`) | Enabled | Coin-cell battery level decoded passively from active `0x0165` telemetry frames and persisted in `Store` |
-| `Motion` | `binary_sensor` | `moving` | Owner key only | `on` for 2 minutes after a check notices the tag's motion counter went up |
+| `Motion` | `binary_sensor` | `moving` | Owner key only | `on` for 2 minutes after a check notices the tag's motion counter went up; unknown until the counter has been read, or when it was not read for 6 intervals |
 | `Last Motion` | `sensor` | `timestamp` | Owner key only | Time of the check that noticed movement (the move itself was earlier) |
 | `Motion Events` | `sensor` | count | Owner key only | The tag's own motion counter, register `0xA056`, as of the last check |
 | `Nearest Scanner` | `sensor` | text | Enabled | Friendly name of the Home Assistant adapter or ESPHome BLE proxy hearing the tag |
@@ -94,11 +96,11 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 | `Ring Tag (Tone 2)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 2 (`0x77` / `0x01`) |
 | `Ring Tag (Tone 3)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 3 (`0x77` / `0x02`) |
 | `Sync Tag Status` | `button` | diagnostic | Enabled | Reads status (`0x7E`) and firmware (`0x7F`). With the owner key it also reads the motion counter and then sets the tag's clock (register `0x0037`) to the current time; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
-| `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`) |
+| `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`); after a start, unknown until the tag is heard or that time has passed |
 | `Activated` | `binary_sensor` | diagnostic | Enabled | `on` when broadcasting the 14-byte activated frame (vs. 5-byte factory frame) |
 | `Last Seen` | `sensor` | `timestamp` | Disabled | Timestamp of the most recent passive BLE packet (disabled by default to spare recorder writes) |
 | `Signal Strength` | `sensor` | `dBm` | Disabled | Passive BLE RSSI (exposes `calibrated_rssi_1m_dbm = -56` attribute from interleaved proximity frames) |
-| `Find it status` | `sensor` | enum, diagnostic | Enabled | What Find it is doing: Ready, Waiting to hear the tag, Ringing, Rang, Could not ring. Used by the card |
+| `Find it status` | `sensor` | enum, diagnostic | Enabled | What Find it is doing: Ready, Waiting to hear the tag, Connecting, Ringing (command sent), Ring accepted, Could not ring. Used by the card |
 | `Telemetry Status Code` | `sensor` | raw byte | Disabled | Raw byte 5 / internal register `0xA048` (`0x76` nominal) |
 
 ---
@@ -117,7 +119,6 @@ automation:
     triggers:
       - trigger: state
         entity_id: binary_sensor.one_key_tag_bbcc_motion
-        from: "off"
         to: "on"
     conditions:
       - condition: time
@@ -153,6 +154,8 @@ Not verified, and known limits:
 - The older TICK tracker (`48-21-2000`) and ONE-KEY tools are not supported. Setup looks for this tag's frames only.
 - Battery below 100%. In the recorded measurements the battery byte read `0x64` (100%) on a fresh cell, so how the number falls as the cell drains has not been seen.
 - What the motion counter counts. It rose by 6 in about 20 seconds of shaking. Motion also needs the owner key, and the docs give no steps for getting it (see [Motion and the owner key](#motion-and-the-owner-key)).
+- How a real tag answers a wrong owner key. The Repairs message was tested with a pretend tag that answers with an error.
+- Whether the tag always makes a sound when it accepts a ring.
 - Whether a still tag always accepts a connection. Two connections took 7.7 s and 19.5 s, and three other attempts did not find the tag.
 - Whether the tag keeps the time that Sync sends with the owner key. The reply to the clock write is not checked.
 - Whether this tag ever advertises under the byte-swapped company ID `0x6501`. The spec records `0x0165`; `0x6501` is matched because public captures of other Milwaukee tags show it.
@@ -176,6 +179,10 @@ python3 scripts/audit_no_secrets.py
 ```
 
 The audit also runs inside `pytest`. To check for your own addresses, serial numbers and network names as well, keep them in a file outside the repository, one per line, and add `--private-values <that file>`.
+
+### Debug log
+
+Turn on **Enable debug logging** on the Milwaukee ONE-KEY page under **Settings > Devices and services**. For Find it, Sync Tag Status and the movement checks the log then says which adapter or proxy last heard the tag before connecting, how long the connection took, which commands were sent, how the tag answered, and the outcome. The owner key is never logged.
 
 ---
 
