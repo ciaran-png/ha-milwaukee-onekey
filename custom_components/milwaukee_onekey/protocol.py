@@ -66,13 +66,14 @@ TONE_CODES: Final[dict[int, int]] = {
 }
 
 ERROR_DENIED: Final[int] = 0x1004
+ERROR_BUSY: Final[int] = 0x1006
 
 ERROR_CODES: Final[dict[int, str]] = {
     0x1001: "invalid_length",
     0x1002: "unknown_attribute",
     ERROR_DENIED: "write_only_or_denied",
     0x1005: "unsupported_opcode",
-    0x1006: "busy_or_invalid_state",
+    ERROR_BUSY: "busy_or_invalid_state",
 }
 
 TAG_PRODUCT_HEADER: Final[bytes] = b"\x01\x00"

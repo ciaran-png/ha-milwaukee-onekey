@@ -614,3 +614,61 @@ async def test_movement_shows_even_when_the_rest_of_a_sync_fails(hass, fake_bt) 
         await entry.runtime_data.async_sync_telemetry()
     await hass.async_block_till_done()
     assert _motion(hass) == "on" and len(fired) == 1
+
+
+@pytest.mark.parametrize("old_key_ok", [False, True])
+async def test_key_changed_during_a_check(hass, fake_bt, old_key_ok) -> None:
+    """The check ends with the old key: no message about it, and the new key is still tried soon."""
+    import asyncio
+
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    coord = entry.runtime_data
+    tag = FakeTag(drop_every_second=False, key_ok=old_key_ok)
+    answer = tag.write_gatt_char
+    sent, go = asyncio.Event(), asyncio.Event()
+
+    async def _slow(uuid, data, response=False):
+        sent.set()
+        await go.wait()
+        await answer(uuid, data, response)
+
+    tag.write_gatt_char = _slow
+    a, b = _connect(tag)
+    with a, b:
+        coord._next_check_mono = 0
+        coord._maybe_start_motion_check()
+        await sent.wait()
+        hass.config_entries.async_update_entry(entry, options={"owner_key": "8899aabbccddeeff"})
+        await asyncio.sleep(0.01)
+        go.set()
+        await coord._check_task
+    assert entry.runtime_data is coord  # changed in place, not reloaded
+    assert _issue(hass) is None
+    assert coord._check_failures == 0
+    assert coord._next_check_mono <= time.monotonic() + 120
+    # The session is closed with the key that opened it.
+    sessions = [c[5:13] for c in tag.commands if c[3:5] == b"\x00\x3b"]
+    assert sessions == [bytes.fromhex(KEY)] * (2 if old_key_ok else 1)
+
+
+async def test_a_busy_tag_is_not_a_rejected_key(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    tag = FakeTag()
+
+    async def _busy(_uuid, data, response=False):
+        tag._reply(0x83, data[1], struct.pack(">H", 0x1006))
+
+    tag.write_gatt_char = _busy
+    a, b = _connect(tag)
+    with a, b:
+        await _check(entry.runtime_data)
+    assert entry.runtime_data._check_failures == 1
+    assert _issue(hass) is None
+
+
+async def test_turning_the_checks_off_clears_the_repair(hass, fake_bt) -> None:
+    entry = await _setup(hass, fake_bt, {"owner_key": KEY})
+    entry.runtime_data._raise_owner_key_issue()
+    hass.config_entries.async_update_entry(entry, options={"owner_key": KEY, "motion_check_minutes": 0})
+    await hass.async_block_till_done()
+    assert _issue(hass) is None

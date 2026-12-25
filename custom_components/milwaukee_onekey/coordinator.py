@@ -61,6 +61,7 @@ from .protocol import (
     CMD_ATTR_RW,
     CMD_READ_FIRMWARE,
     CMD_READ_STATUS,
+    ERROR_BUSY,
     ERROR_CODES,
     ERROR_DENIED,
     OneKeyProtocolError,
@@ -229,7 +230,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._stopping: bool = False
         self._started_mono: float = time.monotonic()
         self._owner_key_rejected: bool = False
-        # Result of the keyed part of the last session: ok, rejected or no_reply.
+        # Result of the keyed part of the last session: ok, rejected, busy or no_reply.
         self._keyed_result: str | None = None
         # Movement checks (owner key only): short keyed reads of the counter.
         self._check_task: asyncio.Task[None] | None = None
@@ -275,7 +276,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         old_key, old_minutes = self._owner_key, self.motion_check_minutes
         self._owner_key = self._load_owner_key(self.entry)
         self.motion_check_minutes = self._load_check_minutes(self.entry)
-        if old_key != self._owner_key:
+        if old_key != self._owner_key or self.motion_check_minutes <= 0:
             self._clear_owner_key_issue()
         if old_key != self._owner_key or old_minutes != self.motion_check_minutes:
             self._check_failures = 0
@@ -622,6 +623,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
     async def _async_motion_check(self) -> None:
         """One short keyed connection to read the motion counter. Never raises."""
         interval = max(1, self.motion_check_minutes) * 60.0
+        key = self._owner_key
         self._checking = True
         try:
             await self._run_short_gatt_session(tone=None, check=True)
@@ -630,6 +632,13 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             self._next_check_mono = time.monotonic() + interval
             raise
         except Exception as err:  # noqa: BLE001 - a check must never surface
+            if key != self._owner_key:
+                # Says nothing about the new key, whose first check is already set.
+                _LOGGER.debug(
+                    "Movement check for %s failed, but the owner key was changed meanwhile",
+                    self.state.name,
+                )
+                return
             self._check_failures += 1
             if getattr(err, "translation_key", None) == "owner_key_rejected":
                 self._raise_owner_key_issue()
@@ -643,7 +652,8 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
             )
         else:
             self._check_failures = 0
-            self._next_check_mono = time.monotonic() + interval
+            if key == self._owner_key:
+                self._next_check_mono = time.monotonic() + interval
         finally:
             self._checking = False
 
@@ -889,7 +899,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 raise OneKeyProtocolError("No ACK received from tag speaker")
             rep = decode_reply(raw_rep)
             if rep.reply_type == RESP_ERROR:
-                if rep.error_code == 0x1006:
+                if rep.error_code == ERROR_BUSY:
                     raise self._error("speaker_busy")
                 raise self._error("ring_refused")
             if rep.reply_type != RESP_ACK:
@@ -953,21 +963,24 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
     async def _keyed_counter_read(self, xfer, next_seq, *, write_rtc: bool) -> int | None:
         """Open the 0x003B owner-key session, read the 0xA056 counter, close.
 
-        Sets self._keyed_result to ok, rejected or no_reply. Every read is
+        Sets self._keyed_result to ok, rejected, busy or no_reply. Every read is
         retried with a new sequence number after a short pause, because a
         second read sent soon after the first got no reply on the real tag.
         With write_rtc (Sync, not a movement check) and the counter read,
         the current time is then written to the tag's clock, register 0x0037.
         """
-        assert self._owner_key is not None
+        key = self._owner_key  # kept, so the close uses the key of the open
+        assert key is not None
         s_open = next_seq()
-        r_open = await xfer(build_session_auth_command(s_open, self._owner_key), s_open)
+        r_open = await xfer(build_session_auth_command(s_open, key), s_open)
         if r_open is None:
             # Not retried: the same write also closes the session.
             self._keyed_result = "no_reply"
             return None
-        if decode_reply(r_open).reply_type != RESP_ACK:
-            self._keyed_result = "rejected"
+        dec_open = decode_reply(r_open)
+        if dec_open.reply_type != RESP_ACK:
+            # Busy or invalid state (0x1006) does not say the key is wrong.
+            self._keyed_result = "busy" if dec_open.error_code == ERROR_BUSY else "rejected"
             return None
         counter: int | None = None
         denied = False
@@ -998,7 +1011,7 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         finally:
             s_close = next_seq()
             try:
-                await xfer(build_session_auth_command(s_close, self._owner_key), s_close, 1.0)
+                await xfer(build_session_auth_command(s_close, key), s_close, 1.0)
             except (BleakError, TimeoutError, OSError):
                 pass
         if counter is not None:

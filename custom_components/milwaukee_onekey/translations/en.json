@@ -165,7 +165,7 @@
   "issues": {
     "owner_key_rejected": {
       "title": "{name} did not accept the owner key",
-      "description": "Home Assistant checked {name} for movement, but the tag did not accept the saved owner key, so its motion counter was not read. Motion does not work until it is.\n\nOpen Settings, Devices and services, Milwaukee ONE-KEY, then Configure for this tag. Type the key again, or turn on Forget the saved owner key. This message goes away when the key changes or the counter is read."
+      "description": "Home Assistant checked {name} for movement, but the tag did not accept the saved owner key, so its motion counter was not read. Motion does not work until it is.\n\nOpen Settings, Devices and services, Milwaukee ONE-KEY, then Configure for this tag. Type the key again, or turn on Forget the saved owner key. This message goes away when the key changes, the counter is read or the timed checks are turned off."
     }
   },
   "selector": {

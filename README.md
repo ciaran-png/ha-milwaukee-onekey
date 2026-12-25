@@ -60,7 +60,7 @@ With the owner key, Home Assistant reads the tag's own motion counter:
 - **Motion** is unknown until the counter has been read, and again when it was not read for 6 intervals (3 hours by default), for example because the tag was away, no adapter or proxy could connect, or the key was not accepted. If the next read finds movement, Motion first goes to `off` and then to `on`, so an automation that waits for `off` to `on` still fires. The last read from before a restart counts. With the timed checks turned off, the last read stands.
 - The first check after setup, or after updating from 0.1.0, only records the number. After a restart the last number is kept, so movement while Home Assistant was off is noticed at the next check. A lower number than last time means the tag was reset and starts a new count; 65535 rolls over to 0.
 - Checks are skipped when the tag is out of range or no adapter or proxy that can connect heard it lately, while Find it or Sync runs, and for longer after a failed check. A skip only shows in the debug log.
-- If the tag does not accept the owner key during a check, a message appears under **Settings > System > Repairs**. It goes away when the key changes or the counter is read.
+- If the tag does not accept the owner key during a check, a message appears under **Settings > System > Repairs**. It goes away when the key changes, the counter is read or the timed checks are turned off.
 
 ### Dashboard card
 
@@ -155,7 +155,7 @@ Not verified, and known limits:
 - The older TICK tracker (`48-21-2000`) and ONE-KEY tools are not supported. Setup looks for this tag's frames only.
 - Battery below 100%. In the recorded measurements the battery byte read `0x64` (100%) on a fresh cell, so how the number falls as the cell drains has not been seen.
 - What the motion counter counts. It rose by 6 in about 20 seconds of shaking. Motion also needs the owner key, and the docs give no steps for getting it (see [Motion and the owner key](#motion-and-the-owner-key)).
-- How a real tag answers a wrong owner key. The Repairs message was tested with a pretend tag that answers with an error, either to the key itself or to the counter read after it. A real tag may deny that read for another reason.
+- How a real tag answers a wrong owner key. The Repairs message was tested with a pretend tag that answers with an error, either to the key itself or to the counter read after it. A real tag may answer with an error for another reason. Only busy (`0x1006`) in answer to the key is not taken as a wrong key.
 - Whether the tag always makes a sound when it accepts a ring.
 - Whether a still tag always accepts a connection. Two connections took 7.7 s and 19.5 s, and three other attempts did not find the tag.
 - Whether the tag keeps the time that Sync sends with the owner key. The reply to the clock write is not checked.
