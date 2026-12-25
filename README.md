@@ -96,7 +96,7 @@ The card works on every dashboard, including YAML dashboards. Google Cast displa
 | `Ring Tag (Tone 2)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 2 (`0x77` / `0x01`) |
 | `Ring Tag (Tone 3)` | `button` | action | Enabled | Rings the built-in piezo speaker with Milwaukee Tone 3 (`0x77` / `0x02`) |
 | `Sync Tag Status` | `button` | diagnostic | Enabled | Reads status (`0x7E`) and firmware (`0x7F`). With the owner key it also reads the motion counter and then sets the tag's clock (register `0x0037`) to the current time; fails rather than reporting success when the counter was not read (15 s cooldown; do not automate on a fast timer) |
-| `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`); after a start, unknown until the tag is heard or that time has passed |
+| `In Bluetooth Range` | `binary_sensor` | `connectivity` | Enabled | `on` when heard within the configurable presence window (default `600 s`); after a start, unknown until the tag is heard or that time has passed, unless the tag was already away before |
 | `Activated` | `binary_sensor` | diagnostic | Enabled | `on` when broadcasting the 14-byte activated frame (vs. 5-byte factory frame) |
 | `Last Seen` | `sensor` | `timestamp` | Disabled | Timestamp of the most recent passive BLE packet (disabled by default to spare recorder writes) |
 | `Signal Strength` | `sensor` | `dBm` | Disabled | Passive BLE RSSI (exposes `calibrated_rssi_1m_dbm = -56` attribute from interleaved proximity frames) |
@@ -154,7 +154,7 @@ Not verified, and known limits:
 - The older TICK tracker (`48-21-2000`) and ONE-KEY tools are not supported. Setup looks for this tag's frames only.
 - Battery below 100%. In the recorded measurements the battery byte read `0x64` (100%) on a fresh cell, so how the number falls as the cell drains has not been seen.
 - What the motion counter counts. It rose by 6 in about 20 seconds of shaking. Motion also needs the owner key, and the docs give no steps for getting it (see [Motion and the owner key](#motion-and-the-owner-key)).
-- How a real tag answers a wrong owner key. The Repairs message was tested with a pretend tag that answers with an error.
+- How a real tag answers a wrong owner key. The Repairs message was tested with a pretend tag that answers with an error, either to the key itself or to the counter read after it. A real tag may deny that read for another reason.
 - Whether the tag always makes a sound when it accepts a ring.
 - Whether a still tag always accepts a connection. Two connections took 7.7 s and 19.5 s, and three other attempts did not find the tag.
 - Whether the tag keeps the time that Sync sends with the owner key. The reply to the clock write is not checked.
@@ -182,7 +182,7 @@ The audit also runs inside `pytest`. To check for your own addresses, serial num
 
 ### Debug log
 
-Turn on **Enable debug logging** on the Milwaukee ONE-KEY page under **Settings > Devices and services**. For Find it, Sync Tag Status and the movement checks the log then says which adapter or proxy last heard the tag before connecting, how long the connection took, which commands were sent, how the tag answered, and the outcome. The owner key is never logged.
+Turn on **Enable debug logging** on the Milwaukee ONE-KEY page under **Settings > Devices and services**. For Find it, Sync Tag Status and the movement checks the log then says which adapter or proxy last heard the tag before connecting, how long the connection took, which commands were sent, how the tag answered, and the outcome. This integration's own log lines never contain the owner key.
 
 ---
 

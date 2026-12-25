@@ -20,10 +20,10 @@ COORD = f"custom_components.{DOMAIN}.coordinator"
 ENTRY_ID = "01JTESTMILWAUKEERANGE00000"
 
 
-async def _setup(hass, fake_bt, heard, options=None):
+async def _setup(hass, fake_bt, heard, options=None, **stored):
     fake_bt.heard = heard
     await Store(hass, 1, f"{DOMAIN}.{ENTRY_ID}").async_save(
-        {"last_seen": dt_util.utcnow().isoformat(), "room": "Garage"}
+        {"last_seen": dt_util.utcnow().isoformat(), "room": "Garage", **stored}
     )
     entry = config_entries.ConfigEntry(
         version=1, minor_version=1, domain=DOMAIN, title="ONE-KEY tag BBCC",
@@ -56,6 +56,32 @@ async def test_in_range_is_unknown_until_the_away_time_has_passed(hass, fake_bt,
     coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
     assert _in_range(hass).state == "off"
     assert "last_heard" in _in_range(hass).attributes
+
+
+async def test_a_tag_that_was_already_away_stays_away_after_a_start(hass, fake_bt) -> None:
+    """No unknown first, and no second change to off when the away time has passed."""
+    lost = (dt_util.utcnow() - dt.timedelta(days=3)).isoformat()
+    coord = await _setup(hass, fake_bt, [], last_seen=lost, in_range=False)
+    first = _in_range(hass)
+    assert first.state == "off" and first.attributes["last_heard"] == lost
+    coord._started_mono -= 601
+    coord._async_refresh_cache_and_timeouts(dt_util.utcnow())
+    assert _in_range(hass).last_changed == first.last_changed
+
+
+async def test_a_long_stop_does_not_make_an_in_range_tag_away(hass, fake_bt) -> None:
+    """In range when Home Assistant stopped an hour ago: unknown, since nobody listened."""
+    stopped = (dt_util.utcnow() - dt.timedelta(hours=1)).isoformat()
+    await _setup(hass, fake_bt, [], last_seen=stopped, in_range=True)
+    assert _in_range(hass).state == "unknown"
+
+
+async def test_away_is_saved_when_home_assistant_stops(hass, fake_bt) -> None:
+    coord = await _setup(hass, fake_bt, [make_info(age=1)])
+    coord.state.in_range = False
+    await hass.async_stop(force=True)
+    stored = await Store(hass, 1, f"{DOMAIN}.{ENTRY_ID}").async_load()
+    assert stored["in_range"] is False
 
 
 async def test_first_advert_after_start_turns_in_range_on(hass, fake_bt) -> None:

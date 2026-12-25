@@ -14,7 +14,8 @@ class OneKeyTagState:
     name: str
     tag_id_hex: str | None = None
     is_activated: bool | None = None
-    # None until the first advert, or until the away time has passed since start.
+    # None after a start until the first advert, or until the away time has
+    # passed. A tag that was already away when last saved starts as away.
     in_range: bool | None = None
     # None while the motion counter has not been read, or not for a long time.
     is_moving: bool | None = None
@@ -48,6 +49,7 @@ class OneKeyTagState:
             "calibrated_rssi_1m": self.calibrated_rssi_1m,
             "fw_version": self.fw_version,
             "room": self.room,
+            "in_range": self.in_range,
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "last_motion": self.last_motion.isoformat() if self.last_motion else None,
             "last_motion_check": (
@@ -82,6 +84,10 @@ class OneKeyTagState:
             self.calibrated_rssi_1m = c1m
         if isinstance(data.get("room"), str) and data["room"]:
             self.room = data["room"]
+        # Already away when saved: still away until it is heard. If it was in
+        # range then, leave it unknown, because nobody listened in between.
+        if data.get("in_range") is False:
+            self.in_range = False
         if isinstance(data.get("fw_version"), str) and data["fw_version"]:
             self.fw_version = data["fw_version"]
         fields = ("last_seen", "last_motion", "last_motion_check") if from_counter else ("last_seen",)
