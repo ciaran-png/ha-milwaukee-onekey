@@ -57,6 +57,7 @@ from .const import (
 )
 from .models import OneKeyTagState
 from .protocol import (
+    CMD_ATTR_RW,
     CMD_READ_FIRMWARE,
     CMD_READ_STATUS,
     ERROR_CODES,
@@ -167,6 +168,24 @@ def _when(moment: dt.datetime) -> str:
     if local.date() == dt_util.now().date():
         return clock
     return f"{local.strftime('%b')} {local.day}, {clock}"
+
+
+def _describe_reply(packet: bytes | None) -> str:
+    """Reply type and error code of a tag reply, for the debug log. Never its bytes."""
+    if packet is None:
+        return "no reply"
+    try:
+        reply = decode_reply(packet)
+    except OneKeyProtocolError as err:
+        return f"unreadable reply ({err})"
+    if reply.reply_type == RESP_ACK:
+        return "accepted (0x80)"
+    if reply.reply_type == RESP_DATA:
+        return f"data (0x81), {len(reply.payload)} bytes"
+    code = reply.error_code
+    if code is None:
+        return "error (0x83), no code"
+    return f"error (0x83), code 0x{code:04X} {ERROR_CODES.get(code, 'unknown')}"
 
 
 class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
@@ -710,7 +729,10 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                 wait_rem = int(GATT_COOLDOWN_SECONDS - elapsed) + 1
                 raise self._error("cooldown", seconds=str(wait_rem))
 
+        what = "Movement check" if check else "Sync" if tone is None else f"Find it (tone {tone})"
         async with self._gatt_lock:
+            started = time.monotonic()
+            outcome = "cancelled"
             self._active_gatt_task = asyncio.current_task()
             client: BleakClient | None = None
             dirty = False
@@ -728,6 +750,17 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                     raise self._error("unloading")
                 if tone is not None:
                     self._set_ring_status("connecting")
+                heard = bluetooth.async_last_service_info(
+                    self.hass, self.address, connectable=True
+                )
+                _LOGGER.debug(
+                    "%s for %s: connecting, last heard by %s",
+                    what,
+                    self.state.name,
+                    _scanner_friendly_name(self.hass, heard.source if heard else None)
+                    or "an unknown receiver",
+                )
+                connect_started = time.monotonic()
                 async with asyncio.timeout(CONNECT_TIMEOUT_SECONDS):
                     client = await establish_connection(
                         BleakClientWithServiceCache,
@@ -735,30 +768,43 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
                         self.state.name,
                         max_attempts=CHECK_CONNECT_MAX_ATTEMPTS if check else CONNECT_MAX_ATTEMPTS,
                     )
+                _LOGGER.debug(
+                    "%s for %s: connected in %.1f s",
+                    what,
+                    self.state.name,
+                    time.monotonic() - connect_started,
+                )
                 async with asyncio.timeout(GATT_SESSION_TIMEOUT_SECONDS):
                     dirty = await self._execute_pipe_commands(client, tone=tone, check=check)
                 if tone is None and not check:
                     self._last_sync_mono = time.monotonic()
                 ok = True
+                outcome = "done"
+                if tone is None and self._keyed_result is not None:
+                    outcome = f"done, motion counter read: {self._keyed_result}"
             except BleakCharacteristicNotFoundError as err:
+                outcome = "failed, the tag's command characteristic was not found"
                 if client is not None:
                     try:
                         await client.clear_cache()
                     except Exception:
                         pass
                 raise self._error("cannot_connect") from err
-            except HomeAssistantError:
+            except HomeAssistantError as err:
+                outcome = f"failed, {err.translation_key}"
                 raise
             except (BleakError, TimeoutError, OSError, OneKeyProtocolError) as err:
-                detail = str(err) or type(err).__name__
-                _LOGGER.debug(
-                    "Milwaukee ONE-KEY GATT session failed for %s: %s",
-                    self.state.name,
-                    detail,
-                )
+                outcome = f"failed, {str(err) or type(err).__name__}"
                 raise self._error("cannot_connect") from err
             finally:
                 self._active_gatt_task = None
+                _LOGGER.debug(
+                    "%s for %s: %s, %.1f s in total",
+                    what,
+                    self.state.name,
+                    outcome,
+                    time.monotonic() - started,
+                )
                 if tone is not None and not self._stopping:
                     self._set_ring_status("rang" if ok else "failed")
                 if client is not None and client.is_connected:
@@ -786,7 +832,23 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         seq = 0
 
         async def _xfer(
-            raw_cmd: bytes, expected_seq: int, timeout: float = REPLY_TIMEOUT_SECONDS
+            raw_cmd: bytes,
+            expected_seq: int,
+            timeout: float = REPLY_TIMEOUT_SECONDS,
+        ) -> bytes | None:
+            # Only the command and register number are logged, never the frame:
+            # a write to register 0x003B holds the owner key.
+            label = f"command 0x{raw_cmd[0]:02X}"
+            if raw_cmd[0] == CMD_ATTR_RW:
+                label += f" register 0x{raw_cmd[3:5].hex().upper()}"
+            reply = await _send(raw_cmd, expected_seq, timeout)
+            _LOGGER.debug("%s: %s: %s", self.state.name, label, _describe_reply(reply))
+            return reply
+
+        async def _send(
+            raw_cmd: bytes,
+            expected_seq: int,
+            timeout: float,
         ) -> bytes | None:
             while not rx_queue.empty():
                 rx_queue.get_nowait()
