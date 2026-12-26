@@ -226,7 +226,6 @@ class MilwaukeeOneKeyConfigFlow(ConfigFlow, domain=DOMAIN):
                 if self._card_choices:
                     return await self.async_step_add_card()
             return self._create_entry(self._discovery_info)
-        self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",
             description_placeholders={"name": name},
