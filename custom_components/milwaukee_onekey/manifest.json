@@ -19,6 +19,9 @@
       "manufacturer_id": 25857
     }
   ],
+  "categories": [
+    "presence_location.trackers"
+  ],
   "codeowners": [
     "@ciaran-png"
   ],
