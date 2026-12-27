@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- README: how to install from the built-in Marketplace on Home Assistant 2026.11 and newer.
+- Setup no longer makes a deprecated call that does nothing on Home Assistant 2026.12. Nothing behaves differently.
+
 ## 0.3.0, 2026-12-25
 
 The changes to behaviour below were tested with a pretend tag on a Home Assistant test core. On one real tag, through a local adapter: the update, a timed movement check, and Find it, which was heard. The rest was not run on a real tag.
