@@ -15,6 +15,8 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
+from homeassistant.util.file import WriteError
 
 from .conftest import TAG_ADDRESS, make_info
 
@@ -148,6 +150,16 @@ async def test_unload(hass, fake_bt) -> None:
     entry = await _setup(hass, fake_bt)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_unload_when_the_storage_cannot_be_written(hass, fake_bt, caplog) -> None:
+    """Home Assistant 2027.1 raises a failed direct save. Earlier releases only log it."""
+    entry = await _setup(hass, fake_bt)
+    no_space = WriteError("No space left on device")
+    with patch.object(Store, "_async_write_data", side_effect=no_space):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert "No space left on device" in caplog.text
 
 
 async def test_options_apply_in_place_without_reload(hass, fake_bt, caplog) -> None:

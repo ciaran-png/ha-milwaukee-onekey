@@ -29,6 +29,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 from .const import (
     CACHE_REFRESH_INTERVAL_SECONDS,
@@ -392,7 +393,11 @@ class MilwaukeeOneKeyCoordinator(DataUpdateCoordinator[OneKeyTagState]):
         self._active_gatt_task = None
         self._clear_owner_key_issue()
         if not was_stopping:
-            await self._store.async_save(self.state.to_store())
+            try:
+                await self._store.async_save(self.state.to_store())
+            except WriteError as err:
+                # Raised from Home Assistant 2027.1 on. The entry must unload all the same.
+                _LOGGER.error("Could not save the state of %s: %s", self.entry.title, err)
 
     def _schedule_store_save(self) -> None:
         if not self._stopping:
