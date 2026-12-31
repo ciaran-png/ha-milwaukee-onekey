@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.1, 2026-12-31
 
 - When Home Assistant can't write to its storage folder, a tag can still be reloaded, disabled and removed without a restart. Home Assistant 2027.1 raises this error; earlier releases only log it.
 - README: how to install from the built-in Marketplace on Home Assistant 2026.11 and newer.
 - Setup no longer makes a deprecated call that does nothing on Home Assistant 2026.12. Nothing behaves differently.
+- The tests also pass on the beta of Home Assistant 2027.1. Not run on a tag.
 
 ## 0.3.0, 2026-12-25
 
